@@ -1,0 +1,43 @@
+@host = http://localhost:8088
+@roomId = 22222222-2222-4222-8222-000000000001
+
+### Login hai
+# @name haiLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "hai",
+  "password": "Aegis@2026"
+}
+
+### Upload JPEG/PNG image (<= 10MB)
+# @name uploadImg
+POST {{host}}/api/v1/messages/media
+Authorization: Bearer {{haiLogin.response.body.accessToken}}
+Content-Type: multipart/form-data; boundary=AegisBoundary
+
+--AegisBoundary
+Content-Disposition: form-data; name="roomId"
+
+{{roomId}}
+--AegisBoundary
+Content-Disposition: form-data; name="mediaType"
+
+IMAGE
+--AegisBoundary
+Content-Disposition: form-data; name="file"; filename="sample.jpg"
+Content-Type: image/jpeg
+
+< ../../dataset/core/Safe/sample.jpg
+--AegisBoundary--
+
+### Submit USER_APPEAL for uploaded message
+POST {{host}}/api/v1/messages/{{uploadImg.response.body.messageId}}/appeal
+Authorization: Bearer {{haiLogin.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "ticketType": "FALSE_POSITIVE_APPEAL",
+  "reason": "Ảnh sinh hoạt bình thường, đề nghị xem xét lại."
+}

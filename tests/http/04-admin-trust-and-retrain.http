@@ -1,0 +1,46 @@
+@host = http://localhost:8088
+
+### Login Admin
+# @name adminLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "admin",
+  "password": "Aegis@2026"
+}
+
+### List moderation tickets
+GET {{host}}/api/v1/admin/tickets
+Authorization: Bearer {{adminLogin.response.body.accessToken}}
+
+### Login Super Admin
+# @name superLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "superadmin",
+  "password": "Aegis@2026"
+}
+
+### Get global AI config
+GET {{host}}/api/v1/super-admin/ai/config
+Authorization: Bearer {{superLogin.response.body.accessToken}}
+
+### List AI model versions
+GET {{host}}/api/v1/super-admin/ai/models
+Authorization: Bearer {{superLogin.response.body.accessToken}}
+
+### Trigger active learning retrain
+POST {{host}}/api/v1/super-admin/ai/retrain
+Authorization: Bearer {{superLogin.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "targetVersionTag": "v1.1.0"
+}
+
+### View audit logs
+GET {{host}}/api/v1/super-admin/audit-logs
+Authorization: Bearer {{superLogin.response.body.accessToken}}

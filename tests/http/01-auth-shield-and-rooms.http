@@ -1,0 +1,59 @@
+@host = http://localhost:8088
+
+### 1. Login ADULT (hai)
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "hai",
+  "password": "Aegis@2026"
+}
+
+### 2. Login MINOR (kid_demo -> accountType=MINOR, personalShield=LOCKED_STRICT)
+# @name kidLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "kid_demo",
+  "password": "Aegis@2026"
+}
+
+### 3. MINOR attempts to toggle shield -> 403 Forbidden
+PATCH {{host}}/api/v1/users/me/shield
+Authorization: Bearer {{kidLogin.response.body.accessToken}}
+Content-Type: application/json
+
+{
+  "personalShield": "OFF"
+}
+
+### 4. Register new adult user
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "username": "smoke_adult",
+  "email": "smoke_adult@aegischat.local",
+  "password": "Secret@2026",
+  "dateOfBirth": "2002-05-10",
+  "displayName": "Smoke Adult"
+}
+
+### 5. List inbox rooms for hai
+# @name haiLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "hai",
+  "password": "Aegis@2026"
+}
+
+###
+GET {{host}}/api/v1/rooms?folder=INBOX
+Authorization: Bearer {{haiLogin.response.body.accessToken}}
+
+### 6. Trust history for hai
+GET {{host}}/api/v1/users/me/trust-history
+Authorization: Bearer {{haiLogin.response.body.accessToken}}

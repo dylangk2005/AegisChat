@@ -1,0 +1,37 @@
+@host = http://localhost:8088
+@roomId = 22222222-2222-4222-8222-000000000001
+
+### Login hai
+# @name haiLogin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "hai",
+  "password": "Aegis@2026"
+}
+
+### Upload MP4 video (<= 50MB, <= 60s)
+# @name uploadVid
+POST {{host}}/api/v1/messages/media
+Authorization: Bearer {{haiLogin.response.body.accessToken}}
+Content-Type: multipart/form-data; boundary=AegisVidBoundary
+
+--AegisVidBoundary
+Content-Disposition: form-data; name="roomId"
+
+{{roomId}}
+--AegisVidBoundary
+Content-Disposition: form-data; name="mediaType"
+
+VIDEO
+--AegisVidBoundary
+Content-Disposition: form-data; name="file"; filename="clip.mp4"
+Content-Type: video/mp4
+
+< ./clip.mp4
+--AegisVidBoundary--
+
+### Stream video (MINOR receives 403 on non-SAFE; ADULT gets 302 Location)
+GET {{host}}/api/v1/messages/media/{{uploadVid.response.body.messageId}}/stream
+Authorization: Bearer {{haiLogin.response.body.accessToken}}

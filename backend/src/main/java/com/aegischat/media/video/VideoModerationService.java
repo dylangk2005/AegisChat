@@ -1,0 +1,258 @@
+package com.aegischat.media.video;
+
+import com.aegischat.admin.AiGlobalConfigRepository;
+import com.aegischat.admin.ModelVersionRepository;
+import com.aegischat.auth.UserRepository;
+import com.aegischat.common.document.ChatMessageDocument;
+import com.aegischat.common.dto.ModerationJobDto;
+import com.aegischat.common.entity.UserEntity;
+import com.aegischat.common.enums.MessageType;
+import com.aegischat.common.enums.ModerationStatus;
+import com.aegischat.common.exception.ApiException;
+import com.aegischat.config.RabbitMqConfig;
+import com.aegischat.room.ChatMessageRepository;
+import com.aegischat.room.RoomService;
+import io.minio.MinioClient;
+import io.minio.PutObjectArgs;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.springframework.amqp.core.MessageBuilder;
+import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Điều phối upload video chat (MP4/WEBM <= 50MB, thời lượng <= 60s qua {@code ffprobe}) và đẩy sang
+ * hàng đợi {@code moderation.video.queue} tách riêng để không nghẽn luồng ảnh (F10, zone Nam).
+ */
+@Service
+public class VideoModerationService {
+
+    private static final long MAX_VIDEO_BYTES = 50L * 1024 * 1024;
+    private static final Set<String> ALLOWED_MIME = Set.of("video/mp4", "video/webm");
+
+    private final RoomService roomService;
+    private final UserRepository userRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final ModelVersionRepository modelVersionRepository;
+    private final AiGlobalConfigRepository aiGlobalConfigRepository;
+    private final MinioClient minioClient;
+    private final RabbitTemplate rabbitTemplate;
+    private final SimpMessagingTemplate messagingTemplate;
+    private final ObjectMapper objectMapper;
+    private final String rawBucket;
+    private final int maxDurationSec;
+
+    public VideoModerationService(
+            RoomService roomService,
+            UserRepository userRepository,
+            ChatMessageRepository chatMessageRepository,
+            ModelVersionRepository modelVersionRepository,
+            AiGlobalConfigRepository aiGlobalConfigRepository,
+            MinioClient minioClient,
+            RabbitTemplate rabbitTemplate,
+            SimpMessagingTemplate messagingTemplate,
+            ObjectMapper objectMapper,
+            @Value("${aegis.minio.bucket-raw-media:raw-media}") String rawBucket,
+            @Value("${aegis.video.max-duration-sec:60}") int maxDurationSec
+    ) {
+        this.roomService = roomService;
+        this.userRepository = userRepository;
+        this.chatMessageRepository = chatMessageRepository;
+        this.modelVersionRepository = modelVersionRepository;
+        this.aiGlobalConfigRepository = aiGlobalConfigRepository;
+        this.minioClient = minioClient;
+        this.rabbitTemplate = rabbitTemplate;
+        this.messagingTemplate = messagingTemplate;
+        this.objectMapper = objectMapper;
+        this.rawBucket = rawBucket;
+        this.maxDurationSec = maxDurationSec;
+    }
+
+    /**
+     * Kiểm tra kích thước/định dạng/thời lượng <= 60s, lưu MinIO/MongoDB và đẩy job sang {@code mod.video}.
+     *
+     * @throws ApiException 403 nếu bị hạn chế media; 400 nếu > 50MB, sai MIME hoặc dài hơn 60 giây
+     */
+    public Map<String, Object> uploadVideo(UUID senderId, UUID roomId, MultipartFile file) {
+        // [Bước 1] [SECURITY] Xác minh thành viên phòng và quyền gửi media (trustScore >= 20)
+        roomService.assertRoomMember(roomId, senderId);
+        UserEntity sender = userRepository.findById(senderId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Sender not found."));
+
+        if (sender.getTrustScore() < 20
+                || (sender.getMediaRestrictedUntil() != null && sender.getMediaRestrictedUntil().isAfter(Instant.now()))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Media upload restricted for this account.");
+        }
+
+        // [Bước 2] Validate MIME MP4/WEBM và giới hạn dung lượng 50MB
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Video file is empty.");
+        }
+        if (file.getSize() > MAX_VIDEO_BYTES) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Video exceeds 50MB limit.");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || !ALLOWED_MIME.contains(contentType.toLowerCase())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported video MIME type.");
+        }
+
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot read video bytes.");
+        }
+
+        String ext = "video/webm".equalsIgnoreCase(contentType) ? "webm" : "mp4";
+        validateDurationIfFfprobePresent(bytes, ext);
+        String sha256 = sha256Hex(bytes);
+
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        String msgId = UUID.randomUUID().toString();
+        String objectKey = String.format("%d/%02d/%02d/%s.%s", today.getYear(), today.getMonthValue(), today.getDayOfMonth(), msgId, ext);
+        String fullObjectKey = rawBucket + "/" + objectKey;
+
+        try {
+            minioClient.putObject(
+                    PutObjectArgs.builder()
+                            .bucket(rawBucket)
+                            .object(objectKey)
+                            .stream(new ByteArrayInputStream(bytes), bytes.length, -1)
+                            .contentType(contentType)
+                            .build()
+            );
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to upload video to MinIO.");
+        }
+
+        ChatMessageDocument doc = new ChatMessageDocument();
+        doc.setId(msgId);
+        doc.setRoomId(roomId.toString());
+        doc.setSenderId(senderId.toString());
+        doc.setMessageType(MessageType.VIDEO);
+        doc.setModerationStatus(ModerationStatus.PENDING);
+        doc.setMediaPayload(Map.of(
+                "raw_object_key", fullObjectKey,
+                "mime_type", contentType,
+                "file_size_bytes", bytes.length,
+                "sha256_hash", sha256
+        ));
+        doc.setCreatedAt(Instant.now());
+        doc.setUpdatedAt(Instant.now());
+        chatMessageRepository.save(doc);
+
+        if (sender.getTrustScore() >= 50) {
+            messagingTemplate.convertAndSend(
+                    "/topic/room." + roomId,
+                    (Object) Map.of("eventType", "NEW_MESSAGE_PENDING", "messageId", msgId, "senderId", senderId.toString(), "mediaType", "VIDEO")
+            );
+        }
+
+        String activeVersion = modelVersionRepository.findByIsActiveTrue()
+                .map(mv -> mv.getVersionTag())
+                .orElse("v1.0.0");
+
+        ModerationJobDto job = new ModerationJobDto(
+                msgId,
+                roomId.toString(),
+                senderId.toString(),
+                "VIDEO",
+                fullObjectKey,
+                sender.getTrustScore(),
+                activeVersion,
+                loadGlobalConfigDto()
+        );
+        byte[] payload = objectMapper.writeValueAsBytes(job);
+        rabbitTemplate.send(
+                RabbitMqConfig.MOD_EXCHANGE,
+                RabbitMqConfig.RK_VIDEO,
+                MessageBuilder.withBody(payload).setContentType(MessageProperties.CONTENT_TYPE_JSON).build()
+        );
+
+        return Map.of("messageId", msgId, "moderationStatus", ModerationStatus.PENDING.name());
+    }
+
+    protected void validateDurationIfFfprobePresent(byte[] bytes, String ext) {
+        Path tempFile = null;
+        try {
+            tempFile = Files.createTempFile("aegis-probe-", "." + ext);
+            Files.write(tempFile, bytes);
+            Process proc = new ProcessBuilder(
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1", tempFile.toAbsolutePath().toString()
+            ).start();
+            boolean finished = proc.waitFor(10, TimeUnit.SECONDS);
+            if (!finished) {
+                proc.destroyForcibly();
+                return;
+            }
+            if (proc.exitValue() == 0) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                    String line = br.readLine();
+                    if (line != null && !line.isBlank() && !"N/A".equalsIgnoreCase(line.trim())) {
+                        double sec = Double.parseDouble(line.trim());
+                        if (sec > maxDurationSec) {
+                            throw new ApiException(HttpStatus.BAD_REQUEST, "Video duration exceeds " + maxDurationSec + "s limit.");
+                        }
+                    }
+                }
+            }
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ignored) {
+            // Host without ffprobe falls back to AI worker ffprobe validation.
+        } finally {
+            if (tempFile != null) {
+                try { Files.deleteIfExists(tempFile); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private ModerationJobDto.GlobalConfigDto loadGlobalConfigDto() {
+        var cfgOpt = aiGlobalConfigRepository.findAll().stream().findFirst();
+        if (cfgOpt.isEmpty()) {
+            return new ModerationJobDto.GlobalConfigDto(
+                    0.45, 0.80, 0.75, 0.15,
+                    Map.of("Blood_Gore", 1.15, "Weapon_Threat", 1.10, "Fighting_Assault", 1.00)
+            );
+        }
+        var c = cfgOpt.get();
+        Map<String, Double> weights = new HashMap<>();
+        c.getClassSeverityWeights().forEach((k, v) -> weights.put(k, ((Number) v).doubleValue()));
+        return new ModerationJobDto.GlobalConfigDto(
+                c.getBaseThetaBlur().doubleValue(),
+                c.getBaseThetaBlock().doubleValue(),
+                c.getUncertaintyEntropyTau().doubleValue(),
+                c.getUncertaintyMarginTau().doubleValue(),
+                weights
+        );
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder sb = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+}
