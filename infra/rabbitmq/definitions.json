@@ -1,0 +1,158 @@
+{
+  "rabbit_version": "3.13",
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "users": [
+    {
+      "name": "aegis_rmq",
+      "password_hash": "z4OuUekdMAXCw2RdZGOjHRQjJGUxk0JZqXsasQrej1zOmiIq",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": ["administrator"]
+    }
+  ],
+  "permissions": [
+    {
+      "user": "aegis_rmq",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "aegis.mod.exchange",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "aegis.sync.exchange",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "aegis.dlx",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "moderation.image.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "aegis.dlx",
+        "x-dead-letter-routing-key": "dlq.mod"
+      }
+    },
+    {
+      "name": "moderation.video.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "aegis.dlx",
+        "x-dead-letter-routing-key": "dlq.mod"
+      }
+    },
+    {
+      "name": "moderation.result.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "aegis.dlx",
+        "x-dead-letter-routing-key": "dlq.mod"
+      }
+    },
+    {
+      "name": "db.sync.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "aegis.dlx",
+        "x-dead-letter-routing-key": "dlq.sync"
+      }
+    },
+    {
+      "name": "moderation.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "db.sync.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "aegis.mod.exchange",
+      "vhost": "/",
+      "destination": "moderation.image.queue",
+      "destination_type": "queue",
+      "routing_key": "mod.image",
+      "arguments": {}
+    },
+    {
+      "source": "aegis.mod.exchange",
+      "vhost": "/",
+      "destination": "moderation.video.queue",
+      "destination_type": "queue",
+      "routing_key": "mod.video",
+      "arguments": {}
+    },
+    {
+      "source": "aegis.mod.exchange",
+      "vhost": "/",
+      "destination": "moderation.result.queue",
+      "destination_type": "queue",
+      "routing_key": "mod.result",
+      "arguments": {}
+    },
+    {
+      "source": "aegis.sync.exchange",
+      "vhost": "/",
+      "destination": "db.sync.queue",
+      "destination_type": "queue",
+      "routing_key": "sync.mongo",
+      "arguments": {}
+    },
+    {
+      "source": "aegis.dlx",
+      "vhost": "/",
+      "destination": "moderation.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.mod",
+      "arguments": {}
+    },
+    {
+      "source": "aegis.dlx",
+      "vhost": "/",
+      "destination": "db.sync.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlq.sync",
+      "arguments": {}
+    }
+  ]
+}
