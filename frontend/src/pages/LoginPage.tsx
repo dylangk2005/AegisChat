@@ -1,0 +1,174 @@
+/**
+ * Trang đăng nhập AegisChat theo phong cách Cruip Simple Light kết nối API thật.
+ */
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ChevronDown, Eye, EyeOff } from "lucide-react";
+import { apiClient, apiStorage } from "@/services/apiClient";
+import type { UserProfile } from "@/types/chat";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+
+interface LoginPageProps {
+  onLoggedIn: (user: UserProfile) => void;
+}
+
+const SAMPLE_ACCOUNTS = [
+  { username: "hai", label: "hai" },
+  { username: "kid_demo", label: "kid_demo (<18)" },
+  { username: "admin", label: "admin" },
+  { username: "superadmin", label: "superadmin" },
+];
+
+export function LoginPage({ onLoggedIn }: LoginPageProps) {
+  const navigate = useNavigate();
+  const [usernameOrEmail, setUsernameOrEmail] = useState("hai");
+  const [password, setPassword] = useState("Aegis@2026");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showSamples, setShowSamples] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setUnverifiedEmail(null);
+    try {
+      const auth = await apiClient.login(usernameOrEmail.trim(), password);
+      apiStorage.setSession(auth);
+      onLoggedIn(auth.userProfile);
+      navigate("/chat");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Đăng nhập thất bại.";
+      if (msg.startsWith("EMAIL_NOT_VERIFIED:")) {
+        const cleanMsg = msg.replace(/^EMAIL_NOT_VERIFIED:\s*/, "");
+        const matched = cleanMsg.match(/[^\s]+@[^\s]+/);
+        setUnverifiedEmail(matched ? matched[0] : usernameOrEmail.includes("@") ? usernameOrEmail.trim() : "");
+        setError(cleanMsg);
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <AuthSplitLayout mode="login" title="Đăng nhập tài khoản">
+      <form onSubmit={(e) => void handleSubmit(e)}>
+        <div className="space-y-4">
+          <div>
+            <label
+              className="mb-1.5 block text-sm font-medium text-gray-700"
+              htmlFor="login-username"
+            >
+              Tên đăng nhập hoặc Email
+            </label>
+            <input
+              id="login-username"
+              className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              value={usernameOrEmail}
+              onChange={(e) => setUsernameOrEmail(e.target.value)}
+              placeholder="hai / kid_demo / admin / superadmin"
+              required
+            />
+          </div>
+
+          <div>
+            <label
+              className="mb-1.5 block text-sm font-medium text-gray-700"
+              htmlFor="login-password"
+            >
+              Mật khẩu
+            </label>
+            <div className="relative">
+              <input
+                id="login-password"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            <p>{error}</p>
+            {unverifiedEmail !== null && (
+              <Link
+                to={`/register?verify=${encodeURIComponent(unverifiedEmail)}`}
+                className="mt-1.5 inline-block font-semibold text-blue-700 underline hover:no-underline"
+              >
+                Nhập mã OTP xác thực email ngay
+              </Link>
+            )}
+          </div>
+        )}
+
+        <div className="mt-6">
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-lg bg-gradient-to-t from-blue-600 to-blue-500 py-2.5 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
+          >
+            {loading ? "Đang xác thực..." : "Đăng nhập"}
+          </button>
+        </div>
+
+        {/* Tài khoản dùng thử thu gọn */}
+        <div className="mt-5 rounded-lg border border-gray-200/80 bg-white px-3.5 py-2.5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setShowSamples((v) => !v)}
+            className="flex w-full items-center justify-between text-xs font-medium text-gray-600 cursor-pointer"
+          >
+            <span>Tài khoản mẫu dùng thử (Aegis@2026)</span>
+            <ChevronDown
+              className={`h-4 w-4 text-gray-400 transition-transform ${
+                showSamples ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showSamples && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {SAMPLE_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.username}
+                  type="button"
+                  onClick={() => {
+                    setUsernameOrEmail(acc.username);
+                    setPassword("Aegis@2026");
+                    setError(null);
+                  }}
+                  className="rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700 hover:border-blue-400 hover:text-blue-600 cursor-pointer"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 text-center text-sm text-gray-600">
+          Chưa có tài khoản?{" "}
+          <Link to="/register" className="font-medium text-gray-900 underline hover:no-underline">
+            Đăng ký ngay
+          </Link>
+        </div>
+      </form>
+    </AuthSplitLayout>
+  );
+}

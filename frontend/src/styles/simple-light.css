@@ -1,0 +1,236 @@
+/* Tiện ích hình ảnh & chuyển động được chuyển từ mẫu Cruip Simple Light sang Tailwind v3 */
+
+.sl-hairline-y {
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(to right, transparent, rgba(203, 213, 225, 0.85), transparent) 1;
+}
+
+.sl-hairline-y-dark {
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(to right, transparent, rgba(51, 65, 85, 0.75), transparent) 1;
+}
+
+.sl-hairline-t {
+  border-top: 1px solid transparent;
+  border-image: linear-gradient(to right, transparent, rgba(226, 232, 240, 0.95), transparent) 1;
+}
+
+.sl-header-bar {
+  position: relative;
+}
+
+.sl-header-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid transparent;
+  background: linear-gradient(180deg, #f3f4f6, #e5e7eb) border-box;
+  -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.sl-crosshair {
+  position: relative;
+}
+
+.sl-crosshair::before {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(to right, transparent, rgba(203, 213, 225, 0.85), transparent) 1;
+  pointer-events: none;
+}
+
+.sl-crosshair::after {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  z-index: -10;
+  border-left: 1px solid transparent;
+  border-right: 1px solid transparent;
+  border-image: linear-gradient(to bottom, transparent, rgba(203, 213, 225, 0.85), transparent) 1;
+  pointer-events: none;
+}
+
+.sl-orb-ring::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: conic-gradient(from 180deg, transparent, #3b82f6) border-box;
+  -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: sl-spin 3.5s linear infinite;
+  pointer-events: none;
+}
+
+.sl-orb-node {
+  position: relative;
+}
+
+.sl-orb-node::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: 8.334%;
+  border-radius: inherit;
+  border: 1px solid rgba(55, 65, 81, 0.06);
+  background: rgba(229, 231, 235, 0.6);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
+  pointer-events: none;
+}
+
+.sl-pulse-line {
+  position: relative;
+}
+
+.sl-pulse-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 96px;
+  background: linear-gradient(to right, transparent, #3b82f6, transparent);
+  animation: sl-line 10s ease-in-out infinite both;
+}
+
+.sl-pulse-line-delayed::before {
+  animation-delay: 5s;
+}
+
+.sl-planet-aura::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9999px;
+  transform: scale(0.86);
+  background: linear-gradient(to bottom, #1e3a8a, rgba(3, 105, 161, 0.5));
+  filter: blur(48px);
+  animation: sl-pulse-slow 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.sl-planet-aura::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(closest-side, rgba(59, 130, 246, 0.25), transparent);
+  pointer-events: none;
+}
+
+.sl-grid-cells > article {
+  position: relative;
+}
+
+.sl-grid-cells > article::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 1px;
+  height: 100vh;
+  background: #1f2937;
+}
+
+.sl-grid-cells > article::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  height: 1px;
+  width: 100vw;
+  background: #1f2937;
+}
+
+@keyframes sl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sl-breath {
+  0%,
+  100% {
+    transform: scale(0.95);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes sl-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6%);
+  }
+}
+
+@keyframes sl-line {
+  0%,
+  100% {
+    left: 0;
+    opacity: 0;
+  }
+  50% {
+    left: 100%;
+    transform: translateX(-100%);
+  }
+  10%,
+  40%,
+  60%,
+  90% {
+    opacity: 0;
+  }
+  25%,
+  75% {
+    opacity: 1;
+  }
+}
+
+@keyframes sl-pulse-slow {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-sl-breath-1 {
+  animation: sl-breath 8s ease-in-out infinite both;
+}
+.animate-sl-breath-2 {
+  animation: sl-breath 7s ease-in-out 1.5s infinite both;
+}
+.animate-sl-breath-3 {
+  animation: sl-breath 6s ease-in-out 2.5s infinite both;
+}
+.animate-sl-float-0 {
+  animation: sl-float 4.2s ease-in-out infinite both;
+}
+.animate-sl-float-1 {
+  animation: sl-float 4.2s ease-in-out 1s infinite both;
+}
+.animate-sl-float-2 {
+  animation: sl-float 4.2s ease-in-out 2s infinite both;
+}
+.animate-sl-float-3 {
+  animation: sl-float 4.2s ease-in-out 3s infinite both;
+}

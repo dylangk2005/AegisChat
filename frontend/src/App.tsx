@@ -1,0 +1,90 @@
+/**
+ * Bộ định tuyến trung tâm của AegisChat, quản lý phiên đăng nhập, theme Aegis Ice / Aegis Midnight
+ * và đồng bộ data-mode cho CSS Design System.
+ */
+import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { apiStorage } from "@/services/apiClient";
+import type { UserProfile } from "@/types/chat";
+import { LandingPage } from "@/pages/LandingPage";
+import { LoginPage } from "@/pages/LoginPage";
+import { RegisterPage } from "@/pages/RegisterPage";
+import { ChatPage } from "@/pages/ChatPage";
+import { SettingsPage } from "@/pages/SettingsPage";
+import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
+import { SuperAdminControlPage } from "@/pages/SuperAdminControlPage";
+
+export function App() {
+  const [user, setUser] = useState<UserProfile | null>(() => apiStorage.getUser());
+  const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem("aegis_theme") === "dark");
+
+  useEffect(() => {
+    const mode = darkMode ? "dark" : "light";
+    document.body.dataset.mode = mode;
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("aegis_theme", mode);
+  }, [darkMode]);
+
+  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage user={user} />} />
+        <Route
+          path="/login"
+          element={user ? <Navigate to="/chat" replace /> : <LoginPage onLoggedIn={setUser} />}
+        />
+        <Route
+          path="/register"
+          element={user ? <Navigate to="/chat" replace /> : <RegisterPage onLoggedIn={setUser} />}
+        />
+        <Route
+          path="/chat"
+          element={
+            user ? (
+              <ChatPage
+                user={user}
+                darkMode={darkMode}
+                onToggleDark={() => setDarkMode((v) => !v)}
+                onUserUpdated={setUser}
+                onLogout={() => setUser(null)}
+              />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            user ? (
+              <SettingsPage user={user} onUserUpdated={setUser} />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            user && isAdmin ? <AdminDashboardPage user={user} /> : <Navigate to={user ? "/chat" : "/login"} replace />
+          }
+        />
+        <Route
+          path="/super-admin"
+          element={
+            user && user.role === "SUPER_ADMIN" ? (
+              <SuperAdminControlPage user={user} />
+            ) : (
+              <Navigate to={user ? "/chat" : "/login"} replace />
+            )
+          }
+        />
+        <Route path="*" element={<Navigate to={user ? "/chat" : "/"} replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;
