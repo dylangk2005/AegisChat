@@ -1,0 +1,91 @@
+# ==============================================================================
+# AegisChat v2.1 - CODEOWNERS
+# Team Lead (Hai): @dylangk2005
+# NOTE: Tam's & Nam's ownership blocks are temporarily mapped to @dylangk2005
+# until they accept the GitHub Collaborator invite. Once accepted, replace
+# their two sections below with their actual GitHub usernames.
+# ==============================================================================
+
+# --- Shared Foundation & Rules (Hai only) ---
+/README.md                                      @dylangk2005
+/AGENTS.md                                      @dylangk2005
+/CLAUDE.md                                      @dylangk2005
+/.agents/                                       @dylangk2005
+/.claude/                                       @dylangk2005
+/.github/                                       @dylangk2005
+/.gitignore                                     @dylangk2005
+/.gitattributes                                 @dylangk2005
+/.env.example                                   @dylangk2005
+/docker-compose.yml                             @dylangk2005
+/infra/                                         @dylangk2005
+/scripts/                                       @dylangk2005
+/tests/http/                                    @dylangk2005
+/docs/specs/README.md                           @dylangk2005
+/docs/specs/_TEMPLATE_L2.md                     @dylangk2005
+/docs/specs/L1-system/                          @dylangk2005
+/docs/design-system/                            @dylangk2005
+
+# --- Shared & Hai-Owned Backend Java (Java 25 LTS) ---
+/backend/AGENTS.md                              @dylangk2005
+/backend/CLAUDE.md                              @dylangk2005
+/backend/pom.xml                                @dylangk2005
+/backend/src/main/resources/application.yml     @dylangk2005
+/backend/src/main/java/com/aegischat/config/    @dylangk2005
+/backend/src/main/java/com/aegischat/common/    @dylangk2005
+/backend/src/main/java/com/aegischat/auth/      @dylangk2005
+/backend/src/main/java/com/aegischat/friend/    @dylangk2005
+/backend/src/main/java/com/aegischat/room/      @dylangk2005
+/backend/src/main/java/com/aegischat/trust/     @dylangk2005
+/backend/src/main/java/com/aegischat/admin/     @dylangk2005
+/backend/src/main/java/com/aegischat/sync/      @dylangk2005
+
+# --- Shared & Hai-Owned AI Service (Python 3.14) ---
+/ai-service/AGENTS.md                           @dylangk2005
+/ai-service/CLAUDE.md                           @dylangk2005
+/ai-service/pytest.ini                          @dylangk2005
+/ai-service/requirements.txt                    @dylangk2005
+/ai-service/main.py                             @dylangk2005
+/ai-service/schemas.py                          @dylangk2005
+/ai-service/core/                               @dylangk2005
+/ai-service/xai/                                @dylangk2005
+/ai-service/retrain/                            @dylangk2005
+
+# --- Shared & Hai-Owned Frontend (React + TS) ---
+/frontend/AGENTS.md                             @dylangk2005
+/frontend/CLAUDE.md                             @dylangk2005
+/frontend/package.json                          @dylangk2005
+/frontend/package-lock.json                     @dylangk2005
+/frontend/public/                               @dylangk2005
+/frontend/src/styles/                           @dylangk2005
+/frontend/src/components/ui/                    @dylangk2005
+/frontend/src/components/auth/                  @dylangk2005
+/frontend/src/components/marketing/             @dylangk2005
+/frontend/src/types/                            @dylangk2005
+/frontend/src/services/                         @dylangk2005
+/frontend/src/pages/                            @dylangk2005
+/frontend/src/components/friends/               @dylangk2005
+/frontend/src/components/admin/                 @dylangk2005
+
+# --- Hai Personal Docs ---
+/docs/specs/L2-features/hai/                    @dylangk2005
+/docs/specs/L3-tasks/hai-tasks.md               @dylangk2005
+/docs/team/HAI_WORKSPACE.md                     @dylangk2005
+
+# --- Tam Ownership (Vision AI + Image Moderation + Image UI + Dataset) ---
+# Temporarily mapped to @dylangk2005 until Tam accepts repo collaborator invite
+/ai-service/vision/                             @dylangk2005
+/backend/src/main/java/com/aegischat/media/image/ @dylangk2005
+/frontend/src/components/chat/image/            @dylangk2005
+/dataset/                                       @dylangk2005
+/docs/specs/L2-features/tam/                    @dylangk2005
+/docs/specs/L3-tasks/tam-tasks.md               @dylangk2005
+/docs/team/TAM_WORKSPACE.md                     @dylangk2005
+
+# --- Nam Ownership (Video AI + Video Moderation + Video UI) ---
+# Temporarily mapped to @dylangk2005 until Nam accepts repo collaborator invite
+/ai-service/video/                              @dylangk2005
+/backend/src/main/java/com/aegischat/media/video/ @dylangk2005
+/frontend/src/components/chat/video/            @dylangk2005
+/docs/specs/L2-features/nam/                    @dylangk2005
+/docs/specs/L3-tasks/nam-tasks.md               @dylangk2005
+/docs/team/NAM_WORKSPACE.md                     @dylangk2005

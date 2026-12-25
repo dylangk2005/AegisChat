@@ -1,0 +1,88 @@
+# ==============================================================================
+# AegisChat v2.1 - .gitignore
+# Rule: Block heavy media/datasets/model weights, secrets, and local build artifacts.
+#       Keep docs/team/, docs/specs/, docs/design-system/, .agents/, .claude/,
+#       dataset/README.md, dataset/scripts/, dataset/manifest.csv, ai-service/models/README.md.
+# ==============================================================================
+
+# --- Environment & Secrets ---
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# --- Dataset (Heavy & sensitive media shared via Google Drive) ---
+dataset/raw/
+dataset/processed/
+dataset/videos/
+dataset/demo-samples/
+dataset/**/*.jpg
+dataset/**/*.jpeg
+dataset/**/*.png
+dataset/**/*.webp
+dataset/**/*.bmp
+dataset/**/*.gif
+dataset/**/*.mp4
+dataset/**/*.avi
+dataset/**/*.mov
+dataset/**/*.mkv
+dataset/**/*.webm
+dataset/**/*.zip
+dataset/**/*.tar.gz
+!dataset/README.md
+!dataset/scripts/
+!dataset/scripts/**
+!dataset/manifest.csv
+
+# --- AI Model Weights & Checkpoints (Shared via Google Drive) ---
+*.onnx
+*.onnx.data
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+!ai-service/models/README.md
+
+# --- Java / Maven (backend) ---
+backend/target/
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# --- Python (ai-service) ---
+ai-service/.venv/
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Node / React / Vite (frontend) ---
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+*.tsbuildinfo
+
+# --- Logs & Temp ---
+*.log
+logs/
+tmp/
+temp/
+
+# --- IDE & OS ---
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
