@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- Aegis Sapphire Rounded Container -->
+  <rect width="64" height="64" rx="16" fill="#2563EB"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Chat-Shield Monogram (Shield silhouette + bottom-left chat bubble tail) -->
+  <path
+    d="M32 12L16 17.8V31.4C16 36.3 17.7 40.8 20.4 44.3L16.8 52L24.9 49.4C27.2 50.8 29.6 51.8 32 52.5C41.4 49.8 48 41.4 48 31.4V17.8L32 12Z"
+    stroke="#FFFFFF"
+    stroke-width="3.2"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+
+  <!-- Stylized 'A' Shield Crossbar Monogram inside -->
+  <path
+    d="M25.5 39.5L32 22.5L38.5 39.5"
+    stroke="#FFFFFF"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M27.6 34.4H36.4"
+    stroke="#FFFFFF"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+</svg>
