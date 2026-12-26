@@ -55,7 +55,11 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
   };
 
   return (
-    <AuthSplitLayout mode="login" title="Đăng nhập tài khoản">
+    <AuthSplitLayout
+      mode="login"
+      title="Đăng nhập"
+      subtitle="Tiếp tục cuộc trò chuyện trên AegisChat."
+    >
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="space-y-4">
           <div>
@@ -70,7 +74,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
               className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
               value={usernameOrEmail}
               onChange={(e) => setUsernameOrEmail(e.target.value)}
-              placeholder="hai / kid_demo / admin / superadmin"
+              placeholder="Nhập tên đăng nhập hoặc email"
               required
             />
           </div>
@@ -89,6 +93,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder="Nhập mật khẩu"
                 required
               />
               <button
@@ -134,7 +139,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
             onClick={() => setShowSamples((v) => !v)}
             className="flex w-full items-center justify-between text-xs font-medium text-gray-600 cursor-pointer"
           >
-            <span>Tài khoản mẫu dùng thử (Aegis@2026)</span>
+            <span>Tài khoản demo nhanh</span>
             <ChevronDown
               className={`h-4 w-4 text-gray-400 transition-transform ${
                 showSamples ? "rotate-180" : ""

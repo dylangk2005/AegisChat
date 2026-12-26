@@ -1,7 +1,7 @@
 /**
  * Trang đăng ký tài khoản mới và xác thực email bằng mã OTP 6 chữ số qua Gmail SMTP.
  */
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff, MailCheck } from "lucide-react";
 import { apiClient, apiStorage } from "@/services/apiClient";
@@ -10,19 +10,6 @@ import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 
 interface RegisterPageProps {
   onLoggedIn: (user: UserProfile) => void;
-}
-
-function calculateAgeFromIso(isoDate: string): number | null {
-  if (!isoDate) return null;
-  const birth = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(birth.getTime())) return null;
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const monthDiff = today.getMonth() - birth.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-    age -= 1;
-  }
-  return age >= 0 && age <= 120 ? age : null;
 }
 
 export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
@@ -46,9 +33,6 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  const computedAge = useMemo(() => calculateAgeFromIso(dateOfBirth), [dateOfBirth]);
-  const isChildAccount = computedAge !== null && computedAge < 18;
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -225,7 +209,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
               className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="minhtam"
+              placeholder="Nhập tên đăng nhập"
               required
             />
           </div>
@@ -242,13 +226,13 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
               className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Minh Tâm"
+              placeholder="Nhập tên hiển thị"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="reg-email">
-              Email (nhận mã OTP xác thực)
+              Email
             </label>
             <input
               id="reg-email"
@@ -256,7 +240,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="minhtam@gmail.com"
+              placeholder="Nhập địa chỉ email"
               required
             />
           </div>
@@ -273,13 +257,6 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
               onChange={(e) => setDateOfBirth(e.target.value)}
               required
             />
-            {computedAge !== null && (
-              <p className="mt-1.5 text-xs text-gray-500">
-                {isChildAccount
-                  ? `Tài khoản dưới 18 tuổi (${computedAge} tuổi): tự động ẩn nội dung không phù hợp.`
-                  : `Tài khoản từ 18 tuổi (${computedAge} tuổi): làm mờ mặc định các ảnh cần cảnh báo.`}
-              </p>
-            )}
           </div>
 
           <div>
@@ -296,7 +273,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Nhập mật khẩu"
                 required
               />
               <button
@@ -323,7 +300,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
             disabled={loading}
             className="w-full rounded-lg bg-gradient-to-t from-blue-600 to-blue-500 py-2.5 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
           >
-            {loading ? "Đang gửi mã xác thực..." : "Đăng ký & Gửi mã OTP"}
+            {loading ? "Đang tạo tài khoản..." : "Tạo tài khoản"}
           </button>
         </div>
 
