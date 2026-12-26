@@ -1,5 +1,5 @@
 /**
- * Trích dẫn người dùng, khối CTA tối nền sọc và Footer biên tập chuyển từ Simple Light.
+ * Tuyên ngôn sản phẩm, khối CTA tối nền sọc và Footer biên tập chuyển từ Simple Light.
  */
 import { Link } from "react-router-dom";
 import type { UserProfile } from "@/types/chat";
@@ -11,11 +11,11 @@ interface SimpleTestimonialAndCtaProps {
 export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) {
   return (
     <>
-      {/* Trích dẫn lớn (large-testimonial.tsx) */}
+      {/* Tuyên ngôn sản phẩm */}
       <section>
         <div className="mx-auto max-w-2xl px-4 sm:px-6">
           <div className="py-14 md:py-24 sl-scroll-reveal">
-            <div className="space-y-4 text-center">
+            <div className="space-y-5 text-center">
               <div className="relative inline-flex">
                 <svg
                   className="absolute -left-6 -top-2 -z-10"
@@ -30,27 +30,19 @@ export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) 
                     fill="#D1D5DB"
                   />
                 </svg>
-                <img
-                  src="/images/simple/large-testimonial.jpg"
-                  width={48}
-                  height={48}
-                  alt="Minh Quân"
-                  className="h-12 w-12 rounded-full object-cover"
-                />
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+                  <img src="/logo.svg" alt="AegisChat" className="h-7 w-7" />
+                </div>
               </div>
 
-              <p className="text-2xl font-bold tracking-tight text-gray-900 leading-snug">
-                “Giao diện nhắn tin thoáng và dễ làm quen. Có thêm chế độ hạn chế{" "}
-                <em className="italic text-gray-500 font-semibold">
-                  nội dung không phù hợp cho tài khoản nhỏ tuổi
-                </em>{" "}
-                nên cả nhà dùng chung cũng tiện hơn nhiều.”
+              <p className="text-2xl font-bold tracking-tight text-gray-900 leading-snug [text-wrap:balance]">
+                “Một ứng dụng nhắn tin tốt không chỉ nhanh — mà còn phải{" "}
+                <span className="text-blue-600">đủ an toàn</span> để mọi người đều dùng một cách
+                thoải mái.”
               </p>
 
               <div className="text-sm font-medium text-gray-500">
-                <span className="text-gray-800">Minh Quân</span>{" "}
-                <span className="text-gray-400">/</span>{" "}
-                <span className="text-blue-600">Phụ huynh &amp; Trưởng nhóm dự án</span>
+                <span className="text-gray-800">Đội ngũ AegisChat</span>
               </div>
             </div>
           </div>
@@ -78,18 +70,21 @@ export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) 
             </div>
 
             <div className="relative z-10 px-4 py-12 md:px-12 md:py-20">
-              <h2 className="sl-hairline-y-dark mx-auto mb-8 max-w-2xl py-3 text-3xl font-bold tracking-tight text-gray-100 md:mb-10 md:text-4xl">
-                Bắt đầu cuộc trò chuyện gọn nhẹ cùng AegisChat
+              <h2 className="mx-auto mb-4 max-w-2xl text-3xl font-bold tracking-tight text-gray-100 md:text-4xl [text-wrap:balance]">
+                Bắt đầu trò chuyện an tâm hơn cùng AegisChat
               </h2>
+              <p className="mx-auto mb-8 max-w-md text-sm text-gray-400">
+                Tạo tài khoản miễn phí chỉ trong vài giây.
+              </p>
               <div className="mx-auto max-w-xs sm:flex sm:max-w-none sm:justify-center">
                 <Link
                   to={user ? "/chat" : "/register"}
                   className="group inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-t from-blue-600 to-blue-500 px-6 py-3 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 sm:w-auto"
                 >
                   <span className="inline-flex items-center">
-                    {user ? "Mở đoạn chat" : "Tạo tài khoản ngay"}
+                    {user ? "Mở đoạn chat" : "Bắt đầu nhắn tin"}
                     <span className="ml-1.5 tracking-normal text-blue-200 transition-transform group-hover:translate-x-0.5">
-                      -&gt;
+                      →
                     </span>
                   </span>
                 </Link>
@@ -109,8 +104,9 @@ export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) 
                 <span className="text-sm font-bold text-gray-900">AegisChat</span>
               </div>
               <p className="text-sm text-gray-600">
-                © 2026 AegisChat · Ứng dụng nhắn tin thân thiện cho bạn bè và gia đình.
+                Nhắn tin thoải mái, an tâm hơn mỗi ngày.
               </p>
+              <p className="text-xs text-gray-400">© 2026 AegisChat.</p>
             </div>
 
             <div className="space-y-2 sm:col-span-6 md:col-span-4 lg:col-span-2">
@@ -123,7 +119,7 @@ export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) 
                 </li>
                 <li>
                   <Link to="/chat" className="hover:text-gray-900 transition">
-                    Trò chuyện web
+                    Mở đoạn chat
                   </Link>
                 </li>
               </ul>
@@ -139,16 +135,16 @@ export function SimpleTestimonialAndCta({ user }: SimpleTestimonialAndCtaProps) 
                 </li>
                 <li>
                   <Link to="/register" className="hover:text-gray-900 transition">
-                    Đăng ký mới
+                    Đăng ký
                   </Link>
                 </li>
               </ul>
             </div>
 
             <div className="space-y-2 sm:col-span-12 md:col-span-4 lg:col-span-3">
-              <h3 className="text-sm font-semibold text-gray-900">An toàn độ tuổi</h3>
+              <h3 className="text-sm font-semibold text-gray-900">Cam kết an toàn</h3>
               <p className="text-sm text-gray-600 leading-relaxed">
-                Tự động áp dụng bảo vệ phù hợp ngay khi khởi tạo tài khoản theo ngày sinh.
+                Chủ động bảo vệ mọi cuộc trò chuyện, giữ trải nghiệm văn minh cho mọi lứa tuổi.
               </p>
             </div>
           </div>
