@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Archive,
   ArrowDown,
+  Ban,
   Bell,
   BellOff,
   Camera,
@@ -18,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Crown,
   ExternalLink,
   FileText,
   Image as ImageIcon,
@@ -29,6 +31,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  MoreVertical,
   Palette,
   Paperclip,
   Pencil,
@@ -40,8 +43,10 @@ import {
   Sliders,
   Trash2,
   User as UserIcon,
+  UserMinus,
   UserPlus,
   Users,
+  UserX,
   Video,
   X,
   XCircle
@@ -285,6 +290,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [addMemberFilter, setAddMemberFilter] = useState("");
   const [selectedNewMembers, setSelectedNewMembers] = useState<string[]>([]);
   const [addingMembers, setAddingMembers] = useState(false);
+  const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
+  const [profileMember, setProfileMember] = useState<{
+    id: string;
+    displayName: string;
+    username: string;
+    avatarObjectKey?: string | null;
+    isOwner: boolean;
+  } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: "kick" | "transfer" | "leave" | "unfriend";
+    targetId?: string;
+    targetName: string;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [blockStrangers, setBlockStrangers] = useState(!user.allowStrangerMessages);
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [notifSound, setNotifSound] = useState(true);
@@ -511,6 +530,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setRightTabIdx(0);
     setRightAddMemberOpen(false);
     setRightCustomizeOpen(false);
+    setOpenMemberMenuId(null);
+    setProfileMember(null);
     setAddMemberFilter("");
     setSelectedNewMembers([]);
     setInChatSearchOpen(false);
@@ -1248,7 +1269,64 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   const roomDisplayName = selectedRoom?.name || "Trò chuyện 1-1";
   const isGroupRoom = selectedRoom?.roomType === "GROUP";
+  const isCurrentUserGroupOwner = Boolean(
+    isGroupRoom && roomMembersList.some((m) => m.id === user.id && m.isOwner)
+  );
   const mediaDisabled = user.trustScore < 20;
+
+  useEffect(() => {
+    if (!openMemberMenuId) return;
+    const onDocClick = () => setOpenMemberMenuId(null);
+    window.addEventListener("click", onDocClick);
+    return () => window.removeEventListener("click", onDocClick);
+  }, [openMemberMenuId]);
+
+  const handleExecuteConfirmAction = async () => {
+    if (!confirmAction || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      if (confirmAction.kind === "kick" && selectedRoom && confirmAction.targetId) {
+        const updated = await apiClient.removeRoomMember(selectedRoom.id, confirmAction.targetId);
+        setRoomMembers(updated);
+        if (profileMember?.id === confirmAction.targetId) setProfileMember(null);
+        showZoneNotice("right", `Đã mời ${confirmAction.targetName} ra khỏi nhóm.`, "success");
+      } else if (confirmAction.kind === "transfer" && selectedRoom && confirmAction.targetId) {
+        const updated = await apiClient.transferRoomOwner(selectedRoom.id, confirmAction.targetId);
+        setRoomMembers(updated);
+        if (profileMember?.id === confirmAction.targetId) {
+          setProfileMember({ ...profileMember, isOwner: true });
+        }
+        showZoneNotice("right", `Đã chuyển quyền Trưởng phòng cho ${confirmAction.targetName}.`, "success");
+      } else if (confirmAction.kind === "leave" && selectedRoom) {
+        const leavingId = selectedRoom.id;
+        const leavingName = roomDisplayName;
+        await apiClient.leaveGroupRoom(leavingId);
+        const remaining = rooms.filter((r) => r.id !== leavingId);
+        setRooms(remaining);
+        setRoomMembers([]);
+        setProfileMember(null);
+        setRightOpen(false);
+        setSelectedRoom(remaining[0] ?? null);
+        setSelectedRoomFolder("INBOX");
+        void refreshSidebar().catch(() => undefined);
+        showZoneNotice("center", `Bạn đã rời khỏi nhóm ${leavingName}.`, "info");
+      } else if (confirmAction.kind === "unfriend" && confirmAction.targetId) {
+        await apiClient.unfriend(confirmAction.targetId);
+        showZoneNotice("right", `Đã hủy kết bạn với ${confirmAction.targetName}.`, "info");
+        await refreshSidebar();
+      }
+      setConfirmAction(null);
+    } catch (err) {
+      showZoneNotice(
+        confirmAction.kind === "leave" ? "center" : "right",
+        err instanceof Error ? err.message : "Thao tác thất bại, vui lòng thử lại.",
+        "error"
+      );
+      setConfirmAction(null);
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
   const isRequestRoom = selectedRoomFolder === "REQUEST";
   const isDirectStrangerRoom = Boolean(
     !isGroupRoom && selectedRoom?.peerUserId && !friendUserIds.has(selectedRoom.peerUserId)
@@ -1281,38 +1359,34 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   });
 
   const renderGroupAvatar = (size: number, fontSize: number, withDot = false) => {
-    const members = roomMembersList.slice(0, 4);
-    const cell0 = { id: user.id, name: user.displayName, key: user.avatarObjectKey, cls: avatarToneClass(user.id) };
-    const cell1 = {
-      id: members[1]?.id || "mt",
-      name: members[1]?.displayName || "MT",
-      key: userDirectory[members[1]?.id || ""]?.avatarObjectKey,
-      cls: avatarToneClass(members[1]?.id || "mt")
-    };
-    const cell2 = {
-      id: members[2]?.id || "hn",
-      name: members[2]?.displayName || "HN",
-      key: userDirectory[members[2]?.id || ""]?.avatarObjectKey,
-      cls: avatarToneClass(members[2]?.id || "hn")
-    };
-    const hasOverflow = roomMembersList.length >= 5;
-    const cell3 = hasOverflow
-      ? { id: null as string | null, name: `${roomMembersList.length}`, key: null as string | null, cls: "ga-count", raw: `${roomMembersList.length}` }
-      : {
-          id: members[3]?.id || "ac",
-          name: members[3]?.displayName || "AC",
-          key: userDirectory[members[3]?.id || ""]?.avatarObjectKey,
-          cls: avatarToneClass(members[3]?.id || "ac"),
-          raw: null as string | null
-        };
+    const total = roomMembersList.length;
+    const hasOverflow = total >= 5;
+    const shownMembers = roomMembersList.slice(0, hasOverflow ? 3 : Math.min(4, total));
+    const layoutClass =
+      total <= 1 ? "ga-count-1" : total === 2 ? "ga-count-2" : total === 3 ? "ga-count-3" : "ga-count-4";
+    const resolvedFont =
+      total <= 1
+        ? Math.round(size * 0.34)
+        : total === 2
+          ? Math.round(size * 0.25)
+          : total === 3
+            ? Math.round(size * 0.22)
+            : fontSize;
+
     return (
-      <div className="group-avatar" style={{ width: size, height: size, fontSize }}>
-        <span className={`ga-cell ${cell0.cls}`}>{renderAvatarContent(cell0.id, cell0.name, cell0.key)}</span>
-        <span className={`ga-cell ${cell1.cls}`}>{renderAvatarContent(cell1.id, cell1.name, cell1.key)}</span>
-        <span className={`ga-cell ${cell2.cls}`}>{renderAvatarContent(cell2.id, cell2.name, cell2.key)}</span>
-        <span className={`ga-cell ${cell3.cls}`}>
-          {cell3.raw ?? renderAvatarContent(cell3.id, cell3.name, cell3.key)}
-        </span>
+      <div className={`group-avatar ${layoutClass}`} style={{ width: size, height: size, fontSize: resolvedFont }}>
+        {shownMembers.map((m) => {
+          const cleanName = m.displayName.replace(/\s*\(Bạn\)\s*$/, "");
+          const key = m.avatarObjectKey || (m.id === user.id ? user.avatarObjectKey : userDirectory[m.id]?.avatarObjectKey);
+          return (
+            <span key={m.id} className={`ga-cell ${avatarToneClass(m.id)}`}>
+              {renderAvatarContent(m.id, cleanName, key)}
+            </span>
+          );
+        })}
+        {hasOverflow && (
+          <span className="ga-cell ga-count">{`+${total - 3}`}</span>
+        )}
         {withDot && <span className="online-dot" />}
       </div>
     );
@@ -3062,12 +3136,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 className="right-action-box"
                 onClick={() =>
                   selectedRoom &&
-                  void handleMoveRoomFolder(
-                    selectedRoom.id,
-                    "ARCHIVED",
-                    `Đã rời / lưu trữ nhóm ${roomDisplayName}.`,
-                    "right"
-                  )
+                  setConfirmAction({
+                    kind: "leave",
+                    targetName: roomDisplayName
+                  })
                 }
               >
                 <LogOut className="h-4 w-4" />
@@ -3160,41 +3232,148 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               {isGroupRoom && (
                 <div className="tab-slide" style={{ paddingBottom: 72 }}>
                   {roomMembersList.map((mb) => {
-                    const isFriend = mb.id === user.id || friendUserIds.has(mb.id);
+                    const isSelf = mb.id === user.id;
+                    const isFriend = isSelf || friendUserIds.has(mb.id);
                     const alreadySent = sentRequestIds.has(mb.id);
+                    const cleanName = mb.displayName.replace(/\s*\(Bạn\)\s*$/, "");
+                    const memberAvatarKey =
+                      mb.avatarObjectKey || (isSelf ? user.avatarObjectKey : userDirectory[mb.id]?.avatarObjectKey);
+                    const openProfile = () => {
+                      if (isSelf) return;
+                      setOpenMemberMenuId(null);
+                      setProfileMember({
+                        id: mb.id,
+                        displayName: cleanName,
+                        username: mb.username,
+                        avatarObjectKey: memberAvatarKey,
+                        isOwner: mb.isOwner
+                      });
+                    };
                     return (
                       <div key={mb.id} className="member-row">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          className="member-row-clickable"
+                          style={isSelf ? { cursor: "default" } : undefined}
+                          onClick={openProfile}
+                        >
                           <div className={`aegis-avatar ${avatarToneClass(mb.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
-                            {renderAvatarContent(
-                              mb.id,
-                              mb.displayName,
-                              mb.avatarObjectKey || (mb.id === user.id ? user.avatarObjectKey : userDirectory[mb.id]?.avatarObjectKey)
-                            )}
+                            {renderAvatarContent(mb.id, mb.displayName, memberAvatarKey)}
                             <span className="online-dot" />
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-[13px] truncate">{mb.displayName}</div>
+                            <div className="member-name-label font-semibold text-[13px] truncate">{mb.displayName}</div>
                             <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                              Đang hoạt động
+                              {mb.isOwner ? "Trưởng phòng" : "Thành viên"}
                             </div>
                           </div>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {mb.isOwner && <span className="owner-pill">Chủ phòng</span>}
+                          {!isSelf && (
+                            <div className="member-menu-wrap" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                className="icon-circle"
+                                style={{ width: 28, height: 28 }}
+                                title="Thao tác thành viên"
+                                onClick={() => setOpenMemberMenuId((cur) => (cur === mb.id ? null : mb.id))}
+                              >
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+                              {openMemberMenuId === mb.id && (
+                                <div className="member-menu-pop">
+                                  <button type="button" className="member-menu-item" onClick={openProfile}>
+                                    <UserIcon className="h-4 w-4" />
+                                    <span>Xem hồ sơ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="member-menu-item"
+                                    onClick={() => {
+                                      setOpenMemberMenuId(null);
+                                      void handleOpenChatWithPeer(mb.id, userDirectory[mb.id] || {
+                                        id: mb.id,
+                                        username: mb.username,
+                                        displayName: cleanName,
+                                        avatarObjectKey: memberAvatarKey,
+                                        accountType: "ADULT"
+                                      });
+                                    }}
+                                  >
+                                    <MessageSquare className="h-4 w-4" />
+                                    <span>Nhắn tin riêng</span>
+                                  </button>
+                                  {!isFriend ? (
+                                    <button
+                                      type="button"
+                                      className="member-menu-item"
+                                      disabled={alreadySent}
+                                      onClick={() => {
+                                        setOpenMemberMenuId(null);
+                                        void handleSendFriendRequest(mb.id, "right");
+                                      }}
+                                    >
+                                      <UserPlus className="h-4 w-4" />
+                                      <span>{alreadySent ? "Đã gửi lời mời kết bạn" : "Kết bạn"}</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="member-menu-item"
+                                      onClick={() => {
+                                        setOpenMemberMenuId(null);
+                                        setConfirmAction({
+                                          kind: "unfriend",
+                                          targetId: mb.id,
+                                          targetName: cleanName
+                                        });
+                                      }}
+                                    >
+                                      <UserX className="h-4 w-4" />
+                                      <span>Hủy kết bạn</span>
+                                    </button>
+                                  )}
+                                  {isCurrentUserGroupOwner && (
+                                    <>
+                                      <div className="member-menu-divider" />
+                                      <button
+                                        type="button"
+                                        className="member-menu-item"
+                                        onClick={() => {
+                                          setOpenMemberMenuId(null);
+                                          setConfirmAction({
+                                            kind: "transfer",
+                                            targetId: mb.id,
+                                            targetName: cleanName
+                                          });
+                                        }}
+                                      >
+                                        <Crown className="h-4 w-4" style={{ color: "#F59E0B" }} />
+                                        <span>Chuyển quyền Trưởng phòng</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="member-menu-item danger"
+                                        onClick={() => {
+                                          setOpenMemberMenuId(null);
+                                          setConfirmAction({
+                                            kind: "kick",
+                                            targetId: mb.id,
+                                            targetName: cleanName
+                                          });
+                                        }}
+                                      >
+                                        <UserMinus className="h-4 w-4" />
+                                        <span>Mời ra khỏi nhóm</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        {mb.isOwner ? (
-                          <span className="owner-pill">Chủ phòng</span>
-                        ) : (
-                          !isFriend && (
-                            <button
-                              type="button"
-                              className="aegis-btn aegis-btn-sm aegis-btn-primary"
-                              style={{ padding: "3px 9px", fontSize: 11 }}
-                              disabled={alreadySent}
-                              onClick={() => void handleSendFriendRequest(mb.id, "right")}
-                            >
-                              {alreadySent ? "Đã gửi" : "Thêm bạn"}
-                            </button>
-                          )
-                        )}
                       </div>
                     );
                   })}
@@ -3436,6 +3615,166 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           </div>
         </div>
 
+        {/* Ngăn kéo Hồ sơ thành viên */}
+        <div className={`right-pane-sub ${profileMember ? "active" : ""}`}>
+          <div className="right-head">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="icon-circle"
+                style={{ width: 30, height: 30 }}
+                onClick={() => setProfileMember(null)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="font-bold text-[15px]">Hồ sơ thành viên</span>
+            </div>
+          </div>
+
+          {profileMember && (() => {
+            const pIsFriend = friendUserIds.has(profileMember.id);
+            const pAlreadySent = sentRequestIds.has(profileMember.id);
+            return (
+              <div className="right-scroll p-3 space-y-3">
+                <div className="right-profile" style={{ paddingTop: 12, paddingBottom: 8 }}>
+                  <div
+                    className={`aegis-avatar ${avatarToneClass(profileMember.id)}`}
+                    style={{ width: 74, height: 74, fontSize: 22 }}
+                  >
+                    {renderAvatarContent(
+                      profileMember.id,
+                      profileMember.displayName,
+                      profileMember.avatarObjectKey
+                    )}
+                    <span className="online-dot" />
+                  </div>
+                  <div className="text-center">
+                    <div className="font-bold text-base">{profileMember.displayName}</div>
+                    <div className="text-xs mono" style={{ color: "var(--text-secondary)" }}>
+                      @{profileMember.username}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {profileMember.isOwner && <span className="owner-pill">Chủ phòng</span>}
+                    <span className={`aegis-badge ${pIsFriend ? "badge-safe" : "badge-neutral"}`}>
+                      {pIsFriend ? "Bạn bè" : pAlreadySent ? "Đã gửi lời mời" : "Người lạ"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="drawer-card space-y-2">
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-primary w-full"
+                    style={{ height: 36 }}
+                    onClick={() => {
+                      const target = profileMember;
+                      setProfileMember(null);
+                      void handleOpenChatWithPeer(target.id, {
+                        id: target.id,
+                        username: target.username,
+                        displayName: target.displayName,
+                        avatarObjectKey: target.avatarObjectKey,
+                        accountType: "ADULT"
+                      });
+                    }}
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                    <span>Nhắn tin riêng</span>
+                  </button>
+
+                  {!pIsFriend ? (
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-brand-soft w-full"
+                      style={{ height: 34 }}
+                      disabled={pAlreadySent}
+                      onClick={() => void handleSendFriendRequest(profileMember.id, "right")}
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      <span>{pAlreadySent ? "Đã gửi lời mời kết bạn" : "Kết bạn"}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-subtle w-full"
+                      style={{ height: 34 }}
+                      onClick={() =>
+                        setConfirmAction({
+                          kind: "unfriend",
+                          targetId: profileMember.id,
+                          targetName: profileMember.displayName
+                        })
+                      }
+                    >
+                      <UserX className="h-4 w-4" />
+                      <span>Hủy kết bạn</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-subtle w-full"
+                    style={{ height: 34, color: "var(--danger)" }}
+                    onClick={() => {
+                      const uObj: UserSearchItem = {
+                        id: profileMember.id,
+                        username: profileMember.username,
+                        displayName: profileMember.displayName,
+                        avatarObjectKey: profileMember.avatarObjectKey,
+                        accountType: "ADULT"
+                      };
+                      setBlockedUsers((prev) => (prev.some((x) => x.id === uObj.id) ? prev : [...prev, uObj]));
+                      showZoneNotice("right", `Đã chặn ${profileMember.displayName}.`, "warning");
+                    }}
+                  >
+                    <Ban className="h-4 w-4" />
+                    <span>Chặn</span>
+                  </button>
+                </div>
+
+                {isCurrentUserGroupOwner && profileMember.id !== user.id && (
+                  <div className="drawer-card space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+                      Quản lý trong nhóm
+                    </div>
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-subtle w-full"
+                      style={{ height: 34 }}
+                      onClick={() =>
+                        setConfirmAction({
+                          kind: "transfer",
+                          targetId: profileMember.id,
+                          targetName: profileMember.displayName
+                        })
+                      }
+                    >
+                      <Crown className="h-4 w-4" style={{ color: "#F59E0B" }} />
+                      <span>Chuyển quyền Trưởng phòng</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-danger-soft w-full"
+                      style={{ height: 34 }}
+                      onClick={() =>
+                        setConfirmAction({
+                          kind: "kick",
+                          targetId: profileMember.id,
+                          targetName: profileMember.displayName
+                        })
+                      }
+                    >
+                      <UserMinus className="h-4 w-4" />
+                      <span>Mời ra khỏi nhóm</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
         {/* Ngăn kéo Tùy chỉnh đoạn chat */}
         <div className={`right-pane-sub ${rightCustomizeOpen ? "active" : ""}`}>
           <div className="right-head">
@@ -3595,6 +3934,59 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         ticketType={appealTarget?.type ?? "FALSE_POSITIVE_APPEAL"}
         onSubmitted={(msg) => showZoneNotice("center", msg, "success")}
       />
+
+      {confirmAction && (
+        <div className="confirm-backdrop" onClick={() => !confirmBusy && setConfirmAction(null)}>
+          <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
+            <div className="font-bold text-[15px] mb-1.5">
+              {confirmAction.kind === "kick"
+                ? "Mời thành viên ra khỏi nhóm?"
+                : confirmAction.kind === "transfer"
+                  ? "Chuyển quyền Trưởng phòng?"
+                  : confirmAction.kind === "leave"
+                    ? "Rời khỏi nhóm?"
+                    : "Hủy kết bạn?"}
+            </div>
+            <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--text-secondary)" }}>
+              {confirmAction.kind === "kick"
+                ? `${confirmAction.targetName} sẽ không còn thấy tin nhắn mới trong nhóm này.`
+                : confirmAction.kind === "transfer"
+                  ? `${confirmAction.targetName} sẽ trở thành Trưởng phòng mới, còn bạn sẽ chuyển về vai trò Thành viên.`
+                  : confirmAction.kind === "leave"
+                    ? `Bạn sẽ rời khỏi nhóm "${confirmAction.targetName}". Nếu bạn là Trưởng phòng, hệ thống sẽ tự chuyển quyền cho thành viên vào nhóm sớm nhất.`
+                    : `Bạn và ${confirmAction.targetName} sẽ không còn nằm trong danh sách bạn bè của nhau.`}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="aegis-btn aegis-btn-compact aegis-btn-subtle"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className={`aegis-btn aegis-btn-compact ${
+                  confirmAction.kind === "transfer" ? "aegis-btn-primary" : "aegis-btn-danger"
+                }`}
+                disabled={confirmBusy}
+                onClick={() => void handleExecuteConfirmAction()}
+              >
+                {confirmBusy
+                  ? "Đang xử lý..."
+                  : confirmAction.kind === "kick"
+                    ? "Xác nhận xóa"
+                    : confirmAction.kind === "transfer"
+                      ? "Chuyển quyền"
+                      : confirmAction.kind === "leave"
+                        ? "Rời nhóm"
+                        : "Hủy kết bạn"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

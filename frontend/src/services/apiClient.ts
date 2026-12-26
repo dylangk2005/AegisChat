@@ -149,6 +149,8 @@ export const apiClient = {
     request<FriendshipItem>(`/api/v1/friends/requests/${id}/accept`, { method: "POST" }),
   rejectFriendRequest: (id: string) =>
     request<void>(`/api/v1/friends/requests/${id}/reject`, { method: "POST" }),
+  unfriend: (friendUserId: string) =>
+    request<void>(`/api/v1/friends/${friendUserId}`, { method: "DELETE" }),
 
   // Rooms & Media
   listRooms: (folder: FolderStatus = "INBOX") => request<ChatRoom[]>(`/api/v1/rooms?folder=${folder}`),
@@ -175,6 +177,19 @@ export const apiClient = {
     request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members`, {
       method: "POST",
       body: JSON.stringify({ memberIds })
+    }),
+  removeRoomMember: (roomId: string, targetUserId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members/${targetUserId}`, {
+      method: "DELETE"
+    }),
+  transferRoomOwner: (roomId: string, newOwnerId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/transfer-owner`, {
+      method: "POST",
+      body: JSON.stringify({ newOwnerId })
+    }),
+  leaveGroupRoom: (roomId: string) =>
+    request<void>(`/api/v1/rooms/${roomId}/leave`, {
+      method: "POST"
     }),
   uploadMedia: (roomId: string, mediaType: "IMAGE" | "VIDEO", file: File) => {
     const form = new FormData();

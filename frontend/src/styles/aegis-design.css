@@ -216,6 +216,29 @@ body[data-mode="dark"] .icon-circle.active { background: rgba(37, 99, 235, 0.22)
   font-weight: 700; line-height: 1; margin: -1px;
   background: var(--brand-tint); color: var(--brand-tint-text);
 }
+.group-avatar.ga-count-1 {
+  display: flex; align-items: center; justify-content: center;
+}
+.group-avatar.ga-count-1 .ga-cell {
+  width: 100%; height: 100%; margin: 0; border: none;
+}
+.group-avatar.ga-count-2 {
+  display: block;
+}
+.group-avatar.ga-count-2 .ga-cell {
+  position: absolute; width: 64%; height: 64%; margin: 0;
+}
+.group-avatar.ga-count-2 .ga-cell:nth-child(1) { top: 0; right: 0; z-index: 1; }
+.group-avatar.ga-count-2 .ga-cell:nth-child(2) { bottom: 0; left: 0; z-index: 2; }
+.group-avatar.ga-count-3 {
+  display: block;
+}
+.group-avatar.ga-count-3 .ga-cell {
+  position: absolute; width: 54%; height: 54%; margin: 0;
+}
+.group-avatar.ga-count-3 .ga-cell:nth-child(1) { top: 2%; left: 23%; z-index: 1; }
+.group-avatar.ga-count-3 .ga-cell:nth-child(2) { bottom: 2%; left: 0; z-index: 2; }
+.group-avatar.ga-count-3 .ga-cell:nth-child(3) { bottom: 2%; right: 0; z-index: 3; }
 .group-avatar .ga-cell.av-teal { background: #CCFBF1; color: #0F766E; }
 .group-avatar .ga-cell.av-indigo { background: #E0E7FF; color: #4338CA; }
 .group-avatar .ga-cell.av-amber { background: #FEF3C7; color: #B45309; }
@@ -960,6 +983,48 @@ body[data-mode="dark"] .verdict-gate { background: rgba(15, 23, 42, 0.78); }
 [data-theme="dark"] .notice-error   { background: #331419; border-color: #EF4444; color: #FECACA; }
 [data-theme="dark"] .notice-warning { background: #33240F; border-color: #F59E0B; color: #FDE68A; }
 [data-theme="dark"] .notice-info    { background: #132544; border-color: #3B82F6; color: #BFDBFE; }
+
+/* Member row quick menu & compact confirm modal */
+.member-row-clickable {
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
+  border: none; background: transparent; color: inherit; text-align: left;
+  padding: 2px 0; cursor: pointer;
+}
+.member-row-clickable:hover strong, .member-row-clickable:hover .member-name-label {
+  color: var(--brand);
+}
+.member-menu-wrap { position: relative; flex-shrink: 0; }
+.member-menu-pop {
+  position: absolute; top: calc(100% + 4px); right: 0; min-width: 210px; z-index: 60;
+  background: var(--island-bg); border: 1px solid var(--island-border);
+  border-radius: 14px; padding: 5px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+}
+[data-theme="dark"] .member-menu-pop {
+  background: #172033; border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
+}
+.member-menu-item {
+  width: 100%; display: flex; align-items: center; gap: 9px;
+  border: none; background: transparent; color: var(--text-primary);
+  font-size: 12.5px; font-weight: 500; padding: 8px 10px; border-radius: 9px;
+  cursor: pointer; text-align: left; transition: background 120ms ease;
+}
+.member-menu-item:hover { background: var(--surface); }
+.member-menu-item.danger { color: var(--danger); }
+.member-menu-divider { height: 1px; background: var(--island-border); margin: 4px 6px; }
+
+.confirm-backdrop {
+  position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(15, 23, 42, 0.52); backdrop-filter: blur(4px);
+}
+.confirm-card {
+  width: 100%; max-width: 390px; border-radius: 18px; padding: 18px;
+  background: var(--island-bg); border: 1px solid var(--island-border);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .confirm-card {
+  background: #161F33; border-color: rgba(148, 163, 184, 0.22);
+}
 
 .mobile-only-btn { display: none; }
 .right-island-backdrop, .admin-sidebar-backdrop {
