@@ -105,6 +105,7 @@ services:
       MINIO_BUCKET_ACTIVE_LEARNING: ${MINIO_BUCKET_ACTIVE_LEARNING:-active-learning}
     volumes:
       - ./infra/minio/init-buckets.sh:/init-buckets.sh:ro
+      - ./infra/minio/seed-media:/seed-media:ro
     entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /init-buckets.sh > /tmp/init.sh && sh /tmp/init.sh"]
     restart: "no"
     networks:

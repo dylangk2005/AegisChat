@@ -14,7 +14,11 @@ interface LoginPageProps {
 
 const SAMPLE_ACCOUNTS = [
   { username: "hai", label: "hai" },
+  { username: "tam", label: "tam" },
+  { username: "nam", label: "nam" },
   { username: "kid_demo", label: "kid_demo (<18)" },
+  { username: "linh_ngo", label: "linh_ngo" },
+  { username: "spam_demo", label: "spam_demo (42đ)" },
   { username: "admin", label: "admin" },
   { username: "superadmin", label: "superadmin" },
 ];
