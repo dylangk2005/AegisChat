@@ -4,6 +4,7 @@ import com.aegischat.auth.UserRepository;
 import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
+import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
 import com.aegischat.common.entity.ChatRoomEntity;
 import com.aegischat.common.entity.RoomMemberEntity;
 import com.aegischat.common.entity.UserEntity;
@@ -101,8 +102,9 @@ public class RoomService {
                 UUID peerId = peerByRoomId.get(room.getId());
                 UserEntity peer = peerId != null ? usersById.get(peerId) : null;
                 String peerName = peer != null ? peer.getDisplayName() : dto.name();
+                String peerAvatar = peer != null ? peer.getAvatarObjectKey() : dto.avatarObjectKey();
                 return new ChatRoomDto(
-                        dto.id(), peerName, dto.roomType(), dto.avatarObjectKey(),
+                        dto.id(), peerName, dto.roomType(), peerAvatar,
                         dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId
                 );
             }
@@ -218,6 +220,82 @@ public class RoomService {
         return chatMessageRepository.findByRoomIdOrderByCreatedAtDesc(roomId.toString(), PageRequest.of(0, size)).stream()
                 .map(doc -> mediaAccessFilterService.toClientView(doc, viewer))
                 .toList();
+    }
+
+    /** Lấy danh sách thành viên thật của phòng (Chủ phòng lên đầu, sau đó A→Z). */
+    @Transactional(readOnly = true)
+    public List<RoomMemberProfileDto> listRoomMembers(UUID roomId, UUID viewerId) {
+        assertRoomMember(roomId, viewerId);
+        List<RoomMemberEntity> memberships = roomMemberRepository.findByRoomId(roomId);
+        if (memberships.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, UserEntity> usersById = new HashMap<>();
+        userRepository.findAllById(memberships.stream().map(RoomMemberEntity::getUserId).toList())
+                .forEach(u -> usersById.put(u.getId(), u));
+
+        return memberships.stream()
+                .map(m -> {
+                    UserEntity u = usersById.get(m.getUserId());
+                    if (u == null) return null;
+                    return new RoomMemberProfileDto(
+                            u.getId(),
+                            u.getUsername(),
+                            u.getDisplayName(),
+                            u.getAvatarObjectKey(),
+                            m.getMemberRole(),
+                            m.getJoinedAt()
+                    );
+                })
+                .filter(Objects::nonNull)
+                .sorted(Comparator
+                        .comparingInt((RoomMemberProfileDto p) -> p.memberRole() == MemberRole.OWNER ? 0 : 1)
+                        .thenComparing(p -> p.displayName().toLowerCase(Locale.ROOT)))
+                .toList();
+    }
+
+    /** Thêm bạn bè ACCEPTED vào phòng GROUP (Kiểu 1: mọi thành viên nhóm đều có thể mời bạn của mình). */
+    @Transactional
+    public List<RoomMemberProfileDto> addGroupMembers(UUID roomId, UUID actorId, List<UUID> memberIds) {
+        assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể thêm thành viên vào phòng nhóm.");
+        }
+        if (memberIds == null || memberIds.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn ít nhất một bạn bè để thêm vào nhóm.");
+        }
+
+        Set<UUID> existingIds = new HashSet<>();
+        for (RoomMemberEntity m : roomMemberRepository.findByRoomId(roomId)) {
+            existingIds.add(m.getUserId());
+        }
+
+        Set<UUID> distinctTargets = new LinkedHashSet<>(memberIds);
+        for (UUID uid : distinctTargets) {
+            if (uid == null || uid.equals(actorId) || existingIds.contains(uid)) {
+                continue;
+            }
+            userRepository.findById(uid)
+                    .filter(UserEntity::isActive)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng được chọn."));
+
+            var friendship = friendshipRepository.findBetween(actorId, uid);
+            if (friendship.isEmpty() || friendship.get().getStatus() != FriendshipStatus.ACCEPTED) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ có thể thêm bạn bè đã kết bạn vào nhóm.");
+            }
+
+            RoomMemberEntity added = new RoomMemberEntity();
+            added.setRoomId(roomId);
+            added.setUserId(uid);
+            added.setMemberRole(MemberRole.MEMBER);
+            added.setFolderStatus(FolderStatus.INBOX);
+            roomMemberRepository.save(added);
+            existingIds.add(uid);
+        }
+
+        return listRoomMembers(roomId, actorId);
     }
 
     @Transactional

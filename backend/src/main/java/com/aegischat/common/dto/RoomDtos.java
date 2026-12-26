@@ -38,6 +38,15 @@ public final class RoomDtos {
             Instant joinedAt
     ) {}
 
+    public record RoomMemberProfileDto(
+            UUID userId,
+            String username,
+            String displayName,
+            String avatarObjectKey,
+            MemberRole memberRole,
+            Instant joinedAt
+    ) {}
+
     public record FriendshipDto(
             UUID id,
             UUID requesterId,

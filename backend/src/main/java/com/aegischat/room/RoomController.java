@@ -3,6 +3,7 @@ package com.aegischat.room;
 import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberDto;
+import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
 import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.mapper.RoomMapper;
@@ -29,6 +30,8 @@ public class RoomController {
     public record CreateRoomRequest(RoomType roomType, String name, List<UUID> memberIds) {}
 
     public record UpdateMemberStateRequest(FolderStatus folderStatus, Boolean isMuted) {}
+
+    public record AddMembersRequest(List<UUID> memberIds) {}
 
     /** Liệt kê phòng chat theo thư mục ({@code INBOX}, {@code REQUEST}, {@code ARCHIVED}, {@code RESTRICTED}). */
     @GetMapping
@@ -57,6 +60,25 @@ public class RoomController {
             @RequestParam(defaultValue = "50") int size
     ) {
         return ResponseEntity.ok(roomService.listMessages(roomId, claims.userId(), Math.min(100, Math.max(1, size))));
+    }
+
+    /** Lấy danh sách thành viên thật của phòng (Chủ phòng lên đầu). */
+    @GetMapping("/{roomId}/members")
+    public ResponseEntity<List<RoomMemberProfileDto>> listMembers(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        return ResponseEntity.ok(roomService.listRoomMembers(roomId, claims.userId()));
+    }
+
+    /** Thêm bạn bè ACCEPTED vào phòng nhóm (Kiểu 1: mọi thành viên nhóm đều có thể mời bạn của mình). */
+    @PostMapping("/{roomId}/members")
+    public ResponseEntity<List<RoomMemberProfileDto>> addMembers(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @RequestBody AddMembersRequest req
+    ) {
+        return ResponseEntity.ok(roomService.addGroupMembers(roomId, claims.userId(), req.memberIds()));
     }
 
     /** Cập nhật thư mục cá nhân hoặc trạng thái tắt thông báo của thành viên trong phòng. */
