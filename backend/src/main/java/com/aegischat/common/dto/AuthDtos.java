@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -53,10 +54,21 @@ public final class AuthDtos {
 
     public record UpdateShieldRequest(@NotNull PersonalShield personalShield) {}
 
+    public record UpdateProfileRequest(
+            @NotBlank @Size(min = 2, max = 50) String displayName
+    ) {}
+
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank @Size(min = 8, max = 128) String newPassword
+    ) {}
+
     public record UserProfileDto(
             UUID id,
             String username,
             String displayName,
+            String email,
+            LocalDate dateOfBirth,
             String avatarObjectKey,
             AccountType accountType,
             Role role,
@@ -73,7 +85,9 @@ public final class AuthDtos {
             UUID id,
             String username,
             String displayName,
-            AccountType accountType
+            String avatarObjectKey,
+            AccountType accountType,
+            boolean allowStrangerMessages
     ) {}
 
     public record AuthResponse(

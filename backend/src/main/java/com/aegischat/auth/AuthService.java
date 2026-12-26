@@ -301,6 +301,44 @@ public class AuthService {
         return userMapper.toProfileDto(userRepository.save(user));
     }
 
+    /**
+     * Cập nhật tên hiển thị của người dùng hiện tại (khóa sửa ngày sinh/username/email tại endpoint này).
+     */
+    @Transactional
+    public UserProfileDto updateProfile(UUID userId, String rawDisplayName) {
+        String clean = rawDisplayName == null ? "" : rawDisplayName.trim();
+        if (clean.length() < 2 || clean.length() > 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Tên hiển thị phải từ 2 đến 50 ký tự.");
+        }
+        if (clean.indexOf('<') >= 0 || clean.indexOf('>') >= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Tên hiển thị không được chứa ký tự '<' hoặc '>'.");
+        }
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+        user.setDisplayName(clean);
+        return userMapper.toProfileDto(userRepository.save(user));
+    }
+
+    /**
+     * Đổi mật khẩu sau khi xác thực mật khẩu hiện tại bằng BCrypt và đảm bảo mật khẩu mới khác mật khẩu cũ.
+     */
+    @Transactional
+    public void changePassword(UUID userId, String currentPassword, String newPassword) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+        }
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 128) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải từ 8 đến 128 ký tự.");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+    }
+
     private AuthResponse issueTokens(UserEntity user) {
         String access = jwtTokenProvider.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
         String refresh = jwtTokenProvider.generateRefreshToken(user.getId(), user.getUsername(), user.getRole());

@@ -20,6 +20,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     List<UserEntity> findByAccountTypeAndIsActiveTrue(AccountType accountType);
 
+    List<UserEntity> findByIsActiveTrue();
+
     @Query("SELECT u FROM UserEntity u WHERE LOWER(u.username) LIKE LOWER(CONCAT('%', :kw, '%')) AND u.isActive = true")
     List<UserEntity> searchActiveByUsername(@Param("kw") String keyword);
 }

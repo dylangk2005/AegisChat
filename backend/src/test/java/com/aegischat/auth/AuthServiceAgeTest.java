@@ -227,4 +227,60 @@ class AuthServiceAgeTest {
         );
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
     }
+
+    @Test
+    void updateProfileTrimsAndSavesValidDisplayName() {
+        UUID userId = UUID.randomUUID();
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setUsername("hai");
+        user.setEmail("hai@aegischat.local");
+        user.setDateOfBirth(LocalDate.of(2004, 3, 10));
+        user.setDisplayName("Old Name");
+        user.setAccountType(AccountType.ADULT);
+        user.setRole(Role.USER);
+        user.setPersonalShield(PersonalShield.ON);
+        user.setAccountStatus(AccountStatus.GOOD);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var dto = authService.updateProfile(userId, "  Nguyễn Hải  ");
+
+        assertEquals("Nguyễn Hải", dto.displayName());
+        assertEquals("hai@aegischat.local", dto.email());
+        assertEquals(LocalDate.of(2004, 3, 10), dto.dateOfBirth());
+    }
+
+    @Test
+    void updateProfileRejectsTooShortOrHtmlDisplayName() {
+        UUID userId = UUID.randomUUID();
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ApiException.class, () -> authService.updateProfile(userId, " A ")).getStatus());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ApiException.class, () -> authService.updateProfile(userId, "<script>x</script>")).getStatus());
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void changePasswordValidatesCurrentAndEncodesNewPassword() {
+        UUID userId = UUID.randomUUID();
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setPasswordHash("old_hash");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Wrong@123", "old_hash")).thenReturn(false);
+        when(passwordEncoder.matches("Old@1234", "old_hash")).thenReturn(true);
+        when(passwordEncoder.matches("New@12345", "old_hash")).thenReturn(false);
+        when(passwordEncoder.encode("New@12345")).thenReturn("new_hash");
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ApiException.class, () -> authService.changePassword(userId, "Wrong@123", "New@12345")).getStatus());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ApiException.class, () -> authService.changePassword(userId, "Old@1234", "Old@1234")).getStatus());
+
+        authService.changePassword(userId, "Old@1234", "New@12345");
+        assertEquals("new_hash", user.getPasswordHash());
+        verify(userRepository).save(user);
+    }
 }
