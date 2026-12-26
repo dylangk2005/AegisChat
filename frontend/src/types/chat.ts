@@ -9,6 +9,8 @@ export interface UserProfile {
   id: string;
   username: string;
   displayName: string;
+  email?: string | null;
+  dateOfBirth?: string | null;
   avatarObjectKey?: string | null;
   accountType: AccountType;
   role: Role;
@@ -39,7 +41,9 @@ export interface UserSearchItem {
   id: string;
   username: string;
   displayName: string;
+  avatarObjectKey?: string | null;
   accountType: AccountType;
+  allowStrangerMessages?: boolean;
 }
 
 export interface FriendshipItem {
@@ -61,4 +65,13 @@ export interface ChatRoom {
   createdAt?: string | null;
   lastMessageAt?: string | null;
   peerUserId?: string | null;
+}
+
+export interface RoomMemberProfile {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarObjectKey?: string | null;
+  memberRole: "OWNER" | "MEMBER";
+  joinedAt?: string | null;
 }

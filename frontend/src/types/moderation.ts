@@ -60,15 +60,24 @@ export interface ChatMessageView {
   createdAt: string;
 }
 
+export type TrustReasonType =
+  | "AUTO_BLOCKED"
+  | "ADMIN_CONFIRMED_VIOLATION"
+  | "APPEAL_APPROVED"
+  | "APPEAL_REJECTED"
+  | "WEEKLY_RECOVERY"
+  | "ADMIN_ADJUST"
+  | "BAN_RECOVERED";
+
 export interface TrustScoreLogItem {
   id: string;
   userId: string;
   roomId?: string | null;
   mongoMessageId?: string | null;
-  reasonType: string;
+  reasonType: TrustReasonType;
   predictedLabel?: string | null;
   deltaScore: number;
-  scoreBefore: number;
+  scoreBefore?: number;
   scoreAfter: number;
   logStatus: "APPLIED" | "REFUNDED";
   createdAt: string;

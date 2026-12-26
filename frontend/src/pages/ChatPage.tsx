@@ -7,18 +7,21 @@
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
+  AlertTriangle,
   Archive,
   ArrowDown,
   Bell,
   BellOff,
+  Camera,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
-  Eye,
   FileText,
   Image as ImageIcon,
+  Info,
   KeyRound,
   Link2,
   Lock,
@@ -35,15 +38,17 @@ import {
   ShieldCheck,
   ShieldOff,
   Sliders,
+  Trash2,
   User as UserIcon,
   UserPlus,
   Users,
   Video,
-  X
+  X,
+  XCircle
 } from "lucide-react";
-import { apiClient, apiStorage } from "@/services/apiClient";
+import { apiClient, apiStorage, getUserAvatarUrl } from "@/services/apiClient";
 import { stompService } from "@/services/stompClient";
-import type { ChatRoom, FolderStatus, FriendshipItem, UserProfile, UserSearchItem } from "@/types/chat";
+import type { ChatRoom, FolderStatus, FriendshipItem, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
 import { ImageMessageBubble } from "@/components/chat/image/ImageMessageBubble";
 import { VideoMessageBubble } from "@/components/chat/video/VideoMessageBubble";
@@ -61,6 +66,13 @@ interface ChatPageProps {
 type LeftPaneType = "chats" | "friends" | "folder" | "settings";
 type SettingsSubType = null | "profile" | "safety" | "privacy" | "notifications" | "appearance";
 type SettingsTier3Type = null | "password" | "trust" | "restricted" | "blocked";
+
+type NoticeTone = "success" | "error" | "warning" | "info";
+type NoticeZone = "left" | "center" | "right";
+interface NoticeState {
+  text: string;
+  tone: NoticeTone;
+}
 
 interface StagedAttachment {
   kind: "media" | "file";
@@ -126,6 +138,13 @@ function formatMonthLabel(iso?: string | null): string {
   return `Tháng ${d.getMonth() + 1}`;
 }
 
+function formatDateVn(iso?: string | null): string | null {
+  if (!iso) return null;
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -150,40 +169,64 @@ function readVideoDuration(file: File): Promise<number> {
 }
 
 function trustEventCopy(log: TrustScoreLogItem): { title: string; badge: string; cls: string; desc: string } {
+  const isRefunded = log.logStatus === "REFUNDED";
   switch (log.reasonType) {
-    case "APPEAL_REFUND":
+    case "AUTO_BLOCKED":
+      return {
+        title: "Nội dung bị chặn tự động",
+        badge: isRefunded ? "Đã hoàn lại" : "Lưu ý",
+        cls: isRefunded ? "badge-safe" : "badge-danger",
+        desc: isRefunded
+          ? "Cảnh báo trước đó đã được hoàn lại sau khi kiểm duyệt viên xác nhận an toàn."
+          : "Hệ thống kiểm duyệt tự động đã chặn một nội dung vi phạm tiêu chuẩn an toàn."
+      };
+    case "ADMIN_CONFIRMED_VIOLATION":
+      return {
+        title: "Xác nhận vi phạm nội dung",
+        badge: isRefunded ? "Đã hoàn lại" : "Vi phạm",
+        cls: isRefunded ? "badge-safe" : "badge-danger",
+        desc: "Kiểm duyệt viên đã xác nhận nội dung chưa phù hợp với quy tắc an toàn cộng đồng."
+      };
+    case "APPEAL_APPROVED":
       return {
         title: "Khiếu nại được chấp nhận",
         badge: "An toàn",
         cls: "badge-safe",
-        desc: "Nội dung bạn gửi đã được kiểm duyệt viên xem xét lại là an toàn."
+        desc: "Nội dung bạn gửi đã được kiểm duyệt viên xem xét lại và xác nhận an toàn."
       };
-    case "CLEAN_STREAK_RECOVERY":
+    case "APPEAL_REJECTED":
       return {
-        title: "Phục hồi trạng thái",
+        title: "Khiếu nại không được chấp nhận",
+        badge: "Giữ nguyên",
+        cls: "badge-warn",
+        desc: "Sau khi xem xét lại, kiểm duyệt viên giữ nguyên kết quả kiểm duyệt trước đó."
+      };
+    case "WEEKLY_RECOVERY":
+      return {
+        title: "Phục hồi trạng thái định kỳ",
         badge: "Tốt",
         cls: "badge-safe",
         desc: "Tài khoản duy trì hoạt động an toàn và được phục hồi định kỳ."
       };
-    case "VIOLATION_PENALTY":
+    case "ADMIN_ADJUST":
       return {
-        title: "Cảnh báo nội dung",
-        badge: "Lưu ý",
-        cls: "badge-danger",
-        desc: "Hệ thống ghi nhận nội dung chưa phù hợp với quy tắc an toàn cộng đồng."
-      };
-    case "ADMIN_MANUAL_ADJUST":
-      return {
-        title: "Cập nhật từ quản trị",
-        badge: log.deltaScore >= 0 ? "Khôi phục" : "Hạn chế",
+        title: "Cập nhật từ quản trị viên",
+        badge: log.deltaScore >= 0 ? "Khôi phục" : "Lưu ý",
         cls: log.deltaScore >= 0 ? "badge-brand" : "badge-warn",
         desc: "Quản trị viên đã xem xét và cập nhật trạng thái tài khoản của bạn."
+      };
+    case "BAN_RECOVERED":
+      return {
+        title: "Mở khóa lại tài khoản",
+        badge: "Khôi phục",
+        cls: "badge-safe",
+        desc: "Tài khoản của bạn đã được khôi phục quyền sử dụng đầy đủ."
       };
     default:
       return {
         title: "Hoạt động bảo vệ tài khoản",
-        badge: log.logStatus === "REFUNDED" ? "Đã hủy" : "Ghi nhận",
-        cls: "badge-neutral",
+        badge: isRefunded ? "Đã hoàn lại" : "Ghi nhận",
+        cls: isRefunded ? "badge-safe" : "badge-neutral",
         desc: "Hệ thống kiểm duyệt tự động ghi nhận biến động trạng thái an toàn."
       };
   }
@@ -204,7 +247,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [newMsgOpen, setNewMsgOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
-  const [previewAsMinor, setPreviewAsMinor] = useState(false);
 
   // Left Tabs & Drawers
   const [chatTab, setChatTab] = useState<"all" | "unread" | "group">("all");
@@ -231,9 +273,18 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [roomTheme, setRoomTheme] = useState("#2563EB");
   const [roomMuted, setRoomMuted] = useState(false);
   const [displayNameInput, setDisplayNameInput] = useState(user.displayName);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [pwdCurrent, setPwdCurrent] = useState("");
   const [pwdNew, setPwdNew] = useState("");
   const [pwdConfirm, setPwdConfirm] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  // Real group members & Add Member right drawer
+  const [roomMembers, setRoomMembers] = useState<RoomMemberProfile[]>([]);
+  const [rightAddMemberOpen, setRightAddMemberOpen] = useState(false);
+  const [addMemberFilter, setAddMemberFilter] = useState("");
+  const [selectedNewMembers, setSelectedNewMembers] = useState<string[]>([]);
+  const [addingMembers, setAddingMembers] = useState(false);
   const [blockStrangers, setBlockStrangers] = useState(!user.allowStrangerMessages);
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [notifSound, setNotifSound] = useState(true);
@@ -257,12 +308,21 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [text, setText] = useState("");
   const [stagedAttachment, setStagedAttachment] = useState<StagedAttachment | null>(null);
   const [sending, setSending] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<NoticeState | null>(null);
+  const [passwordNotice, setPasswordNotice] = useState<NoticeState | null>(null);
+  const [leftNotice, setLeftNotice] = useState<NoticeState | null>(null);
+  const [centerNotice, setCenterNotice] = useState<NoticeState | null>(null);
+  const [rightNotice, setRightNotice] = useState<NoticeState | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [failedAvatarKeys, setFailedAvatarKeys] = useState<Record<string, boolean>>({});
 
   // New message multi-recipient picker
   const [newMsgQuery, setNewMsgQuery] = useState("");
   const [newMsgCandidates, setNewMsgCandidates] = useState<UserSearchItem[]>([]);
+  const [newMsgLoading, setNewMsgLoading] = useState(false);
   const [selectedRecipients, setSelectedRecipients] = useState<UserSearchItem[]>([]);
+  const newMsgSearchSeqRef = useRef(0);
+  const newMsgDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Appeal Modal
   const [appealTarget, setAppealTarget] = useState<{
@@ -273,11 +333,74 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const noticeTimersRef = useRef<Partial<Record<NoticeZone, ReturnType<typeof setTimeout>>>>({});
   const lastWideRef = useRef<boolean>(typeof window !== "undefined" ? window.innerWidth >= 1200 : true);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3200);
+  const clearZoneNotice = (zone: NoticeZone) => {
+    const existing = noticeTimersRef.current[zone];
+    if (existing) clearTimeout(existing);
+    delete noticeTimersRef.current[zone];
+    if (zone === "left") setLeftNotice(null);
+    else if (zone === "center") setCenterNotice(null);
+    else setRightNotice(null);
+  };
+
+  const showZoneNotice = (zone: NoticeZone, text: string, tone: NoticeTone = "info", durationMs = 4000) => {
+    const existing = noticeTimersRef.current[zone];
+    if (existing) clearTimeout(existing);
+    const payload: NoticeState = { text, tone };
+    if (zone === "left") setLeftNotice(payload);
+    else if (zone === "center") setCenterNotice(payload);
+    else setRightNotice(payload);
+    noticeTimersRef.current[zone] = setTimeout(() => {
+      clearZoneNotice(zone);
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      Object.values(noticeTimersRef.current).forEach((t) => t && clearTimeout(t));
+    };
+  }, []);
+
+  const renderNoticeIcon = (tone: NoticeTone) => {
+    if (tone === "success") return <CheckCircle2 className="h-4 w-4 notice-icon" />;
+    if (tone === "error") return <XCircle className="h-4 w-4 notice-icon" />;
+    if (tone === "warning") return <AlertTriangle className="h-4 w-4 notice-icon" />;
+    return <Info className="h-4 w-4 notice-icon" />;
+  };
+
+  const renderNoticeBanner = (notice: NoticeState | null, className: string, onClose: () => void) => {
+    if (!notice) return null;
+    return (
+      <div className={`${className} notice-${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
+        {renderNoticeIcon(notice.tone)}
+        <span className="notice-text">{notice.text}</span>
+        <button type="button" className="notice-close" aria-label="Đóng thông báo" onClick={onClose}>
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  };
+
+  const renderAvatarContent = (
+    userId?: string | null,
+    displayName?: string | null,
+    avatarObjectKey?: string | null
+  ) => {
+    const url = getUserAvatarUrl(userId, avatarObjectKey);
+    if (url && !failedAvatarKeys[url]) {
+      return (
+        <img
+          src={url}
+          alt={displayName || "Ảnh đại diện"}
+          className="av-img"
+          onError={() => setFailedAvatarKeys((prev) => (prev[url] ? prev : { ...prev, [url]: true }))}
+        />
+      );
+    }
+    return initials(displayName);
   };
 
   useEffect(() => {
@@ -306,6 +429,22 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void apiClient
+      .me()
+      .then((fresh) => {
+        if (!active) return;
+        apiStorage.setUser(fresh);
+        onUserUpdated(fresh);
+        setDisplayNameInput(fresh.displayName);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   const mergeDirectory = (list: UserSearchItem[]) => {
@@ -370,9 +509,32 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       return next;
     });
     setRightTabIdx(0);
+    setRightAddMemberOpen(false);
+    setRightCustomizeOpen(false);
+    setAddMemberFilter("");
+    setSelectedNewMembers([]);
     setInChatSearchOpen(false);
     setInChatSearchQuery("");
     void refreshMessages(selectedRoom.id).catch(() => undefined);
+    if (selectedRoom.roomType === "GROUP") {
+      void apiClient
+        .listRoomMembers(selectedRoom.id)
+        .then((members) => {
+          setRoomMembers(members);
+          mergeDirectory(
+            members.map((m) => ({
+              id: m.userId,
+              username: m.username,
+              displayName: m.displayName,
+              avatarObjectKey: m.avatarObjectKey,
+              accountType: userDirectory[m.userId]?.accountType || "ADULT"
+            }))
+          );
+        })
+        .catch(() => setRoomMembers([]));
+    } else {
+      setRoomMembers([]);
+    }
   }, [selectedRoom]);
 
   useEffect(() => {
@@ -400,7 +562,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       });
       unsubTrustAlerts = stompService.subscribe("/user/queue/moderation-alerts", (payload) => {
         if (payload.eventType === "TRUST_SCORE_UPDATED") {
-          showToast("Trạng thái bảo vệ tài khoản của bạn vừa được cập nhật.");
+          showZoneNotice("center", "Trạng thái bảo vệ tài khoản của bạn vừa được cập nhật.", "warning", 5000);
         }
       });
     });
@@ -425,6 +587,66 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     () => new Set(friends.map((f) => (f.requesterId === user.id ? f.addresseeId : f.requesterId))),
     [friends, user.id]
   );
+
+  const defaultFriendCandidates = useMemo(() => {
+    const recentByPeer = new Map<string, number>();
+    for (const r of rooms) {
+      if (r.roomType !== "DIRECT" || !r.peerUserId) continue;
+      const ts = new Date(r.lastMessageAt || r.createdAt || 0).getTime();
+      if (ts > (recentByPeer.get(r.peerUserId) ?? -1)) {
+        recentByPeer.set(r.peerUserId, ts);
+      }
+    }
+    const list: UserSearchItem[] = [];
+    friendUserIds.forEach((fid) => {
+      const info = userDirectory[fid] || discoverUsers.find((u) => u.id === fid);
+      if (info) list.push(info);
+    });
+    return list.sort((a, b) => {
+      const ta = recentByPeer.get(a.id) ?? 0;
+      const tb = recentByPeer.get(b.id) ?? 0;
+      if (tb !== ta) return tb - ta;
+      return a.displayName.localeCompare(b.displayName, "vi");
+    });
+  }, [friendUserIds, userDirectory, discoverUsers, rooms]);
+
+  useEffect(() => {
+    if (!newMsgOpen) return;
+    if (newMsgDebounceRef.current) {
+      clearTimeout(newMsgDebounceRef.current);
+      newMsgDebounceRef.current = null;
+    }
+    const trimmed = newMsgQuery.trim();
+    const cleaned = trimmed.replace(/^@+/, "").trim();
+    if (!cleaned) {
+      setNewMsgLoading(false);
+      setNewMsgCandidates([]);
+      return;
+    }
+    setNewMsgLoading(true);
+    const seq = ++newMsgSearchSeqRef.current;
+    newMsgDebounceRef.current = setTimeout(() => {
+      void apiClient
+        .searchUsers(trimmed)
+        .then((res) => {
+          if (seq !== newMsgSearchSeqRef.current) return;
+          mergeDirectory(res);
+          setNewMsgCandidates(res);
+        })
+        .catch(() => {
+          if (seq === newMsgSearchSeqRef.current) setNewMsgCandidates([]);
+        })
+        .finally(() => {
+          if (seq === newMsgSearchSeqRef.current) setNewMsgLoading(false);
+        });
+    }, 200);
+    return () => {
+      if (newMsgDebounceRef.current) {
+        clearTimeout(newMsgDebounceRef.current);
+        newMsgDebounceRef.current = null;
+      }
+    };
+  }, [newMsgOpen, newMsgQuery]);
 
   const openLeftPane = (pane: LeftPaneType) => {
     setMenuOpen(false);
@@ -470,10 +692,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     }
   };
 
-  const handleMoveRoomFolder = async (roomId: string, nextFolder: FolderStatus, msg: string) => {
+  const handleMoveRoomFolder = async (
+    roomId: string,
+    nextFolder: FolderStatus,
+    msg: string,
+    zone: NoticeZone = "left"
+  ) => {
     try {
       await apiClient.updateMemberState(roomId, nextFolder);
-      showToast(msg);
+      showZoneNotice(zone, msg, "success");
       await refreshSidebar();
       if (leftPane === "folder") {
         const list = await apiClient.listRooms(folderType);
@@ -483,7 +710,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         setSelectedRoomFolder(nextFolder);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể cập nhật trạng thái đoạn chat.");
+      showZoneNotice(
+        zone,
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái đoạn chat.",
+        "error"
+      );
     }
   };
 
@@ -494,7 +725,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     // Nếu đang ở card Tin nhắn mới -> tạo phòng DIRECT (1 người) hoặc GROUP (>= 2 người) rồi gửi tin
     if (newMsgOpen) {
       if (selectedRecipients.length === 0) {
-        showToast("Vui lòng chọn ít nhất 1 người nhận trong Danh bạ!");
+        showZoneNotice("center", "Vui lòng chọn ít nhất 1 người nhận trong Danh bạ!", "warning");
         return;
       }
       setSending(true);
@@ -524,7 +755,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         }
         await refreshMessages(created.id);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "Không thể tạo cuộc trò chuyện.");
+        showZoneNotice("center", err instanceof Error ? err.message : "Không thể tạo cuộc trò chuyện.", "error");
       } finally {
         setSending(false);
       }
@@ -540,7 +771,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           await apiClient.uploadMedia(selectedRoom.id, stagedAttachment.mediaType, stagedAttachment.file);
           await refreshMessages(selectedRoom.id);
         } else {
-          showToast(`Đã chuẩn bị tệp ${stagedAttachment.name} (tính năng gửi tài liệu sẽ mở ở bản tiếp theo).`);
+          showZoneNotice(
+            "center",
+            `Đã chuẩn bị tệp ${stagedAttachment.name} (tính năng gửi tài liệu sẽ mở ở bản tiếp theo).`,
+            "info"
+          );
         }
         setStagedAttachment(null);
       }
@@ -549,7 +784,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         setText("");
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Gửi tin nhắn thất bại.");
+      showZoneNotice("center", err instanceof Error ? err.message : "Gửi tin nhắn thất bại.", "error");
     } finally {
       setSending(false);
     }
@@ -564,17 +799,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     const isVideo = file.type.startsWith("video/");
     if (isVideo) {
       if (!["video/mp4", "video/webm", "video/quicktime"].includes(file.type)) {
-        showToast("Chỉ hỗ trợ video MP4, WEBM hoặc MOV.");
+        showZoneNotice("center", "Chỉ hỗ trợ video MP4, WEBM hoặc MOV.", "warning");
         return;
       }
       if (file.size > MAX_VIDEO_BYTES) {
-        showToast("Video vượt quá giới hạn 50MB.");
+        showZoneNotice("center", "Video vượt quá giới hạn 50MB.", "warning");
         return;
       }
       try {
         const dur = await readVideoDuration(file);
         if (Number.isFinite(dur) && dur > MAX_VIDEO_SECONDS) {
-          showToast(`Video dài ${Math.ceil(dur)}s, vượt quá giới hạn tối đa 60 giây.`);
+          showZoneNotice("center", `Video dài ${Math.ceil(dur)}s, vượt quá giới hạn tối đa 60 giây.`, "warning");
           return;
         }
         setStagedAttachment({
@@ -586,17 +821,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           extLabel: "VID"
         });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "Không đọc được video.");
+        showZoneNotice("center", err instanceof Error ? err.message : "Không đọc được video.", "error");
       }
       return;
     }
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      showToast("Chỉ hỗ trợ ảnh JPEG, PNG, WEBP hoặc video MP4/WEBM.");
+      showZoneNotice("center", "Chỉ hỗ trợ ảnh JPEG, PNG, WEBP hoặc video MP4/WEBM.", "warning");
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      showToast("Ảnh vượt quá giới hạn 10MB.");
+      showZoneNotice("center", "Ảnh vượt quá giới hạn 10MB.", "warning");
       return;
     }
     setStagedAttachment({
@@ -625,8 +860,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   };
 
   const handleToggleShield = async () => {
-    if (user.accountType === "MINOR" || previewAsMinor) {
-      showToast("Chế độ bảo vệ luôn bật cố định cho tài khoản trẻ em.");
+    if (user.accountType === "MINOR") {
+      showZoneNotice("left", "Chế độ bảo vệ luôn bật cố định cho tài khoản trẻ em.", "warning");
       return;
     }
     try {
@@ -634,9 +869,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       const updated = await apiClient.updateShield(next);
       apiStorage.setUser(updated);
       onUserUpdated(updated);
-      showToast(next === "ON" ? "Đã bật lọc nội dung nhạy cảm." : "Đã tắt làm mờ ảnh nhạy cảm.");
+      showZoneNotice(
+        "left",
+        next === "ON" ? "Đã bật lọc nội dung nhạy cảm." : "Đã tắt làm mờ ảnh nhạy cảm.",
+        next === "ON" ? "success" : "warning"
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể cập nhật cài đặt.");
+      showZoneNotice("left", err instanceof Error ? err.message : "Không thể cập nhật cài đặt.", "error");
     }
   };
 
@@ -644,7 +883,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     try {
       await apiClient.acceptFriendRequest(req.id);
       const peer = userDirectory[req.requesterId];
-      showToast(peer ? `Bạn và ${peer.displayName} đã trở thành bạn bè!` : "Đã chấp nhận lời mời kết bạn.");
+      showZoneNotice(
+        "left",
+        peer ? `Bạn và ${peer.displayName} đã trở thành bạn bè!` : "Đã chấp nhận lời mời kết bạn.",
+        "success"
+      );
       await refreshSidebar();
       const updatedInbox = await apiClient.listRooms("INBOX").catch(() => [] as ChatRoom[]);
       setRooms(updatedInbox);
@@ -659,28 +902,28 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         handleSelectRoom(directRoom, "INBOX");
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể xác nhận lời mời.");
+      showZoneNotice("left", err instanceof Error ? err.message : "Không thể xác nhận lời mời.", "error");
     }
   };
 
   const handleRejectFriend = async (id: string, isCancel = false) => {
     try {
       await apiClient.rejectFriendRequest(id);
-      showToast(isCancel ? "Đã hủy lời mời đã gửi." : "Đã xóa lời mời kết bạn.");
+      showZoneNotice("left", isCancel ? "Đã hủy lời mời đã gửi." : "Đã xóa lời mời kết bạn.", "info");
       await refreshSidebar();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Thao tác thất bại.");
+      showZoneNotice("left", err instanceof Error ? err.message : "Thao tác thất bại.", "error");
     }
   };
 
-  const handleSendFriendRequest = async (uid: string) => {
+  const handleSendFriendRequest = async (uid: string, zone: NoticeZone = "left") => {
     try {
       await apiClient.sendFriendRequest(uid);
       setSentRequestIds((prev) => new Set(prev).add(uid));
-      showToast("Đã gửi lời mời kết bạn.");
+      showZoneNotice(zone, "Đã gửi lời mời kết bạn.", "success");
       await refreshSidebar();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể gửi lời mời.");
+      showZoneNotice(zone, err instanceof Error ? err.message : "Không thể gửi lời mời.", "error");
     }
   };
 
@@ -702,7 +945,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       setLeftPane("chats");
       handleSelectRoom(created, "INBOX");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể mở cuộc trò chuyện.");
+      showZoneNotice("left", err instanceof Error ? err.message : "Không thể mở cuộc trò chuyện.", "error");
     }
   };
 
@@ -710,62 +953,166 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setMenuOpen(false);
     setLeftPane("chats");
     setNewMsgOpen(true);
+    setNewMsgQuery("");
+    setNewMsgCandidates([]);
     setSelectedRecipients([]);
     setMobileChatOpen(true);
     if (window.innerWidth < 1200) setRightOpen(false);
     void apiClient
-      .searchUsers(newMsgQuery.trim())
+      .searchUsers("")
       .then((res) => {
         mergeDirectory(res);
-        setNewMsgCandidates(res);
+        setDiscoverUsers(res);
       })
       .catch(() => undefined);
   };
 
   const toggleRecipient = (target: UserSearchItem) => {
-    setSelectedRecipients((prev) =>
-      prev.some((r) => r.id === target.id) ? prev.filter((r) => r.id !== target.id) : [...prev, target]
-    );
+    setSelectedRecipients((prev) => {
+      const exists = prev.some((r) => r.id === target.id);
+      if (exists) return prev.filter((r) => r.id !== target.id);
+      const isStranger = !friendUserIds.has(target.id);
+      if (isStranger && target.allowStrangerMessages === false) {
+        return prev;
+      }
+      const hasStrangerSelected = prev.some((r) => !friendUserIds.has(r.id));
+      if ((isStranger && prev.length >= 1) || (!isStranger && hasStrangerSelected)) {
+        return prev;
+      }
+      return [...prev, target];
+    });
     setNewMsgQuery("");
   };
 
-  const handleApplyRoomTheme = (preset: (typeof THEME_PRESETS)[number]) => {
+  const handleApplyRoomTheme = (preset: (typeof THEME_PRESETS)[number], zone: NoticeZone = "left") => {
     setRoomTheme(preset.color);
     if (preset.dark && !darkMode) onToggleDark();
     else if (!preset.dark && preset.color === "#2563EB" && darkMode) onToggleDark();
-    showToast(`Đã đổi chủ đề sang ${preset.label}`);
+    showZoneNotice(zone, `Đã đổi chủ đề sang ${preset.label}`, "success");
   };
 
-  const handleSaveProfile = () => {
-    const clean = displayNameInput.trim();
-    if (!clean) {
-      showToast("Tên hiển thị không được để trống.");
+  const handleAvatarFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setProfileNotice({ text: "Chỉ hỗ trợ ảnh đại diện định dạng JPG, PNG hoặc WebP.", tone: "warning" });
       return;
     }
-    const updated: UserProfile = { ...user, displayName: clean };
-    apiStorage.setUser(updated);
-    onUserUpdated(updated);
-    showToast("Đã cập nhật tên hiển thị.");
+    if (file.size > 5 * 1024 * 1024) {
+      setProfileNotice({ text: "Ảnh đại diện không được vượt quá 5 MB.", tone: "warning" });
+      return;
+    }
+    setUploadingAvatar(true);
+    setProfileNotice({ text: "Đang kiểm duyệt ảnh đại diện bằng AI...", tone: "info" });
+    try {
+      const updated = await apiClient.uploadAvatar(file);
+      apiStorage.setUser(updated);
+      onUserUpdated(updated);
+      setFailedAvatarKeys({});
+      setUserDirectory((prev) => ({
+        ...prev,
+        [updated.id]: {
+          ...(prev[updated.id] || {
+            id: updated.id,
+            username: updated.username,
+            displayName: updated.displayName,
+            accountType: updated.accountType
+          }),
+          avatarObjectKey: updated.avatarObjectKey
+        }
+      }));
+      setProfileNotice({ text: "Đã cập nhật ảnh đại diện thành công.", tone: "success" });
+      void refreshSidebar().catch(() => undefined);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Không thể cập nhật ảnh đại diện.";
+      const isPolicyReject = msg.includes("chưa đạt chuẩn an toàn");
+      setProfileNotice({ text: msg, tone: isPolicyReject ? "warning" : "error" });
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
-  const handleSubmitPassword = () => {
+  const handleDeleteAvatar = async () => {
+    if (!user.avatarObjectKey || uploadingAvatar) return;
+    setUploadingAvatar(true);
+    try {
+      const updated = await apiClient.deleteAvatar();
+      apiStorage.setUser(updated);
+      onUserUpdated(updated);
+      setProfileNotice({ text: "Đã xóa ảnh đại diện, quay về chữ cái mặc định.", tone: "info" });
+      void refreshSidebar().catch(() => undefined);
+    } catch (err) {
+      setProfileNotice({
+        text: err instanceof Error ? err.message : "Không thể xóa ảnh đại diện.",
+        tone: "error"
+      });
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    const clean = displayNameInput.trim();
+    if (clean.length < 2 || clean.length > 50) {
+      setProfileNotice({ text: "Tên hiển thị phải từ 2 đến 50 ký tự.", tone: "error" });
+      return;
+    }
+    if (clean.includes("<") || clean.includes(">")) {
+      setProfileNotice({ text: "Tên hiển thị không được chứa ký tự '<' hoặc '>'.", tone: "error" });
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const updated = await apiClient.updateProfile(clean);
+      apiStorage.setUser(updated);
+      onUserUpdated(updated);
+      setDisplayNameInput(updated.displayName);
+      setProfileNotice({ text: "Đã cập nhật tên hiển thị.", tone: "success" });
+    } catch (err) {
+      setProfileNotice({
+        text: err instanceof Error ? err.message : "Không thể cập nhật tên hiển thị.",
+        tone: "error"
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleSubmitPassword = async () => {
     if (!pwdCurrent || !pwdNew || !pwdConfirm) {
-      showToast("Vui lòng nhập đầy đủ các trường mật khẩu.");
+      setPasswordNotice({ text: "Vui lòng nhập đầy đủ các trường mật khẩu.", tone: "error" });
       return;
     }
     if (pwdNew.length < 8) {
-      showToast("Mật khẩu mới cần ít nhất 8 ký tự.");
+      setPasswordNotice({ text: "Mật khẩu mới cần ít nhất 8 ký tự.", tone: "error" });
       return;
     }
     if (pwdNew !== pwdConfirm) {
-      showToast("Xác nhận mật khẩu chưa khớp.");
+      setPasswordNotice({ text: "Xác nhận mật khẩu chưa khớp.", tone: "error" });
       return;
     }
-    setPwdCurrent("");
-    setPwdNew("");
-    setPwdConfirm("");
-    setSettingsTier3(null);
-    showToast("Đã cập nhật mật khẩu thành công.");
+    if (pwdNew === pwdCurrent) {
+      setPasswordNotice({ text: "Mật khẩu mới phải khác mật khẩu hiện tại.", tone: "error" });
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      await apiClient.changePassword(pwdCurrent, pwdNew);
+      setPwdCurrent("");
+      setPwdNew("");
+      setPwdConfirm("");
+      setPasswordNotice(null);
+      setSettingsTier3(null);
+      setProfileNotice({ text: "Đã cập nhật mật khẩu thành công.", tone: "success" });
+    } catch (err) {
+      setPasswordNotice({
+        text: err instanceof Error ? err.message : "Không thể đổi mật khẩu.",
+        tone: "error"
+      });
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   const handleLogoutClick = () => {
@@ -774,10 +1121,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     onLogout();
   };
 
-  const isMinor = user.accountType === "MINOR" || previewAsMinor;
-  const effectiveViewer: UserProfile = previewAsMinor
-    ? { ...user, accountType: "MINOR", personalShield: "LOCKED_STRICT" }
-    : user;
+  const isMinor = user.accountType === "MINOR";
   const isAdminRole = user.role === "ADMIN" || user.role === "SUPER_ADMIN";
   const isNarrow = windowWidth < 1200;
 
@@ -827,8 +1171,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     return Array.from(map.entries());
   }, [messages]);
 
-  // Group members derived from room messages + current user
+  // Real group members from backend (fallback to message senders while loading)
   const roomMembersList = useMemo(() => {
+    if (selectedRoom?.roomType === "GROUP" && roomMembers.length > 0) {
+      return roomMembers.map((m) => ({
+        id: m.userId,
+        displayName: m.userId === user.id ? `${m.displayName} (Bạn)` : m.displayName,
+        username: m.username,
+        avatarObjectKey: m.avatarObjectKey,
+        isOwner: m.memberRole === "OWNER"
+      }));
+    }
     const ids = new Set<string>([user.id]);
     messages.forEach((m) => {
       if (m.senderId) ids.add(m.senderId);
@@ -839,7 +1192,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           id,
           displayName: `${user.displayName} (Bạn)`,
           username: user.username,
-          isOwner: selectedRoom?.createdBy === id || true
+          avatarObjectKey: user.avatarObjectKey,
+          isOwner: selectedRoom?.createdBy === id
         };
       }
       const info = userDirectory[id];
@@ -847,15 +1201,58 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         id,
         displayName: info?.displayName || "Thành viên",
         username: info?.username || "member",
+        avatarObjectKey: info?.avatarObjectKey,
         isOwner: selectedRoom?.createdBy === id
       };
     });
-  }, [messages, selectedRoom?.createdBy, user.displayName, user.id, user.username, userDirectory]);
+  }, [messages, roomMembers, selectedRoom?.createdBy, selectedRoom?.roomType, user.avatarObjectKey, user.displayName, user.id, user.username, userDirectory]);
+
+  const addableFriends = useMemo(() => {
+    const normalizeVn = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[đĐ]/g, "d")
+        .toLowerCase()
+        .trim();
+    const memberIds = new Set(roomMembersList.map((m) => m.id));
+    const kw = normalizeVn(addMemberFilter.replace(/^@+/, ""));
+    return defaultFriendCandidates.filter((u) => {
+      if (memberIds.has(u.id)) return false;
+      if (!kw) return true;
+      return normalizeVn(u.displayName).includes(kw) || normalizeVn(u.username).includes(kw);
+    });
+  }, [addMemberFilter, defaultFriendCandidates, roomMembersList]);
+
+  const handleConfirmAddMembers = async () => {
+    if (!selectedRoom || selectedNewMembers.length === 0 || addingMembers) return;
+    setAddingMembers(true);
+    const countToAdd = selectedNewMembers.length;
+    try {
+      const updated = await apiClient.addRoomMembers(selectedRoom.id, selectedNewMembers);
+      setRoomMembers(updated);
+      setRightAddMemberOpen(false);
+      setSelectedNewMembers([]);
+      setAddMemberFilter("");
+      showZoneNotice("right", `Đã thêm ${countToAdd} thành viên vào nhóm.`, "success");
+    } catch (err) {
+      showZoneNotice(
+        "right",
+        err instanceof Error ? err.message : "Không thể thêm thành viên vào nhóm.",
+        "error"
+      );
+    } finally {
+      setAddingMembers(false);
+    }
+  };
 
   const roomDisplayName = selectedRoom?.name || "Trò chuyện 1-1";
   const isGroupRoom = selectedRoom?.roomType === "GROUP";
   const mediaDisabled = user.trustScore < 20;
   const isRequestRoom = selectedRoomFolder === "REQUEST";
+  const isDirectStrangerRoom = Boolean(
+    !isGroupRoom && selectedRoom?.peerUserId && !friendUserIds.has(selectedRoom.peerUserId)
+  );
   const totalMenuAlerts = incomingReqs.length + requestRooms.length;
 
   const peerUserForDirect = useMemo(() => {
@@ -885,26 +1282,37 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   const renderGroupAvatar = (size: number, fontSize: number, withDot = false) => {
     const members = roomMembersList.slice(0, 4);
-    const cell0 = { label: initials(user.displayName), cls: avatarToneClass(user.id) };
+    const cell0 = { id: user.id, name: user.displayName, key: user.avatarObjectKey, cls: avatarToneClass(user.id) };
     const cell1 = {
-      label: initials(members[1]?.displayName || "MT"),
+      id: members[1]?.id || "mt",
+      name: members[1]?.displayName || "MT",
+      key: userDirectory[members[1]?.id || ""]?.avatarObjectKey,
       cls: avatarToneClass(members[1]?.id || "mt")
     };
     const cell2 = {
-      label: initials(members[2]?.displayName || "HN"),
+      id: members[2]?.id || "hn",
+      name: members[2]?.displayName || "HN",
+      key: userDirectory[members[2]?.id || ""]?.avatarObjectKey,
       cls: avatarToneClass(members[2]?.id || "hn")
     };
     const hasOverflow = roomMembersList.length >= 5;
-    const cell3 = {
-      label: hasOverflow ? `${roomMembersList.length}` : initials(members[3]?.displayName || "AC"),
-      cls: hasOverflow ? "ga-count" : avatarToneClass(members[3]?.id || "ac")
-    };
+    const cell3 = hasOverflow
+      ? { id: null as string | null, name: `${roomMembersList.length}`, key: null as string | null, cls: "ga-count", raw: `${roomMembersList.length}` }
+      : {
+          id: members[3]?.id || "ac",
+          name: members[3]?.displayName || "AC",
+          key: userDirectory[members[3]?.id || ""]?.avatarObjectKey,
+          cls: avatarToneClass(members[3]?.id || "ac"),
+          raw: null as string | null
+        };
     return (
       <div className="group-avatar" style={{ width: size, height: size, fontSize }}>
-        <span className={`ga-cell ${cell0.cls}`}>{cell0.label}</span>
-        <span className={`ga-cell ${cell1.cls}`}>{cell1.label}</span>
-        <span className={`ga-cell ${cell2.cls}`}>{cell2.label}</span>
-        <span className={`ga-cell ${cell3.cls}`}>{cell3.label}</span>
+        <span className={`ga-cell ${cell0.cls}`}>{renderAvatarContent(cell0.id, cell0.name, cell0.key)}</span>
+        <span className={`ga-cell ${cell1.cls}`}>{renderAvatarContent(cell1.id, cell1.name, cell1.key)}</span>
+        <span className={`ga-cell ${cell2.cls}`}>{renderAvatarContent(cell2.id, cell2.name, cell2.key)}</span>
+        <span className={`ga-cell ${cell3.cls}`}>
+          {cell3.raw ?? renderAvatarContent(cell3.id, cell3.name, cell3.key)}
+        </span>
         {withDot && <span className="online-dot" />}
       </div>
     );
@@ -1016,7 +1424,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       renderGroupAvatar(44, 8.5, true)
                     ) : (
                       <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 44, height: 44 }}>
-                        {initials(title)}
+                        {renderAvatarContent(
+                          r.peerUserId,
+                          title,
+                          r.avatarObjectKey || (r.peerUserId ? userDirectory[r.peerUserId]?.avatarObjectKey : null)
+                        )}
                         <span className="online-dot" />
                       </div>
                     )}
@@ -1123,7 +1535,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <div key={req.id} className="drawer-friend-card req-card">
                         <div className="req-card-top">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className={`aegis-avatar ${avatarToneClass(req.requesterId)}`}>{initials(name)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(req.requesterId)}`}>
+                              {renderAvatarContent(req.requesterId, name, requester?.avatarObjectKey)}
+                            </div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{name}</div>
                               <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1170,7 +1584,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <div key={f.id} className="drawer-friend-card">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div className={`aegis-avatar ${avatarToneClass(peerId)}`}>
-                            {initials(name)}
+                            {renderAvatarContent(peerId, name, peerInfo?.avatarObjectKey)}
                             <span className="online-dot" />
                           </div>
                           <div className="min-w-0">
@@ -1210,7 +1624,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       return (
                         <div key={u.id} className="drawer-friend-card">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className={`aegis-avatar ${avatarToneClass(u.id)}`}>{initials(u.displayName)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(u.id)}`}>
+                              {renderAvatarContent(u.id, u.displayName, u.avatarObjectKey)}
+                            </div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{u.displayName}</div>
                               <div className="mono text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1242,7 +1658,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       return (
                         <div key={req.id} className="drawer-friend-card">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className={`aegis-avatar ${avatarToneClass(req.addresseeId)}`}>{initials(name)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(req.addresseeId)}`}>
+                              {renderAvatarContent(req.addresseeId, name, target?.avatarObjectKey)}
+                            </div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{name}</div>
                               <div className="text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1298,7 +1716,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             ) : (
               folderRooms.map((r) => (
                 <div key={r.id} className="chat-item" onClick={() => handleSelectRoom(r, folderType)}>
-                  <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`}>{initials(r.name || "DM")}</div>
+                  <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`}>
+                    {renderAvatarContent(
+                      r.peerUserId,
+                      r.name || "DM",
+                      r.avatarObjectKey || (r.peerUserId ? userDirectory[r.peerUserId]?.avatarObjectKey : null)
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn 1-1"}</span>
@@ -1354,7 +1778,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             <div className="pane-scroll no-fab px-3">
               <div className="settings-hero">
                 <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 76, height: 76, fontSize: 24 }}>
-                  {initials(user.displayName)}
+                  {renderAvatarContent(user.id, user.displayName, user.avatarObjectKey)}
                   <span className="online-dot" />
                 </div>
                 <div className="font-bold text-base mt-1">{user.displayName}</div>
@@ -1447,24 +1871,55 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
             <div className="pane-scroll no-fab p-3">
               <div className="drawer-card">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handleAvatarFileSelected(e)}
+                />
                 <div className="flex items-center gap-3 mb-3">
-                  <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 54, height: 54, fontSize: 18 }}>
-                    {initials(user.displayName)}
-                    <span className="online-dot" />
-                  </div>
+                  <button
+                    type="button"
+                    className={`aegis-avatar avatar-upload-trigger ${avatarToneClass(user.id)}`}
+                    style={{ width: 54, height: 54, fontSize: 18 }}
+                    title="Chọn ảnh đại diện mới (JPG, PNG, WebP)"
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    {renderAvatarContent(user.id, user.displayName, user.avatarObjectKey)}
+                    <span className="avatar-upload-badge">
+                      <Camera className="h-2.5 w-2.5" />
+                    </span>
+                  </button>
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm">Ảnh đại diện</div>
                     <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                      Hiển thị công khai với bạn bè
+                      JPG, PNG, WebP · Tối đa 5 MB
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="aegis-btn aegis-btn-compact"
-                    onClick={() => showToast("Ảnh đại diện mới sẽ được AI kiểm duyệt trước khi lưu.")}
-                  >
-                    Đổi ảnh
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {user.avatarObjectKey && (
+                      <button
+                        type="button"
+                        className="icon-circle"
+                        style={{ width: 30, height: 30, color: "var(--danger)" }}
+                        title="Xóa ảnh đại diện"
+                        disabled={uploadingAvatar}
+                        onClick={() => void handleDeleteAvatar()}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-compact"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                    >
+                      {uploadingAvatar ? "Đang duyệt..." : "Đổi ảnh"}
+                    </button>
+                  </div>
                 </div>
 
                 <label className="field-label" htmlFor="profile-display-input">
@@ -1475,7 +1930,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   className="field-input"
                   style={{ marginBottom: 0 }}
                   value={displayNameInput}
-                  onChange={(e) => setDisplayNameInput(e.target.value)}
+                  onChange={(e) => {
+                    setDisplayNameInput(e.target.value);
+                    if (profileNotice) setProfileNotice(null);
+                  }}
                 />
 
                 <div className="info-readonly-list">
@@ -1485,21 +1943,26 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </div>
                   <div className="info-readonly-row">
                     <span className="info-readonly-label">Email</span>
-                    <span className="info-readonly-val">{user.username}@aegischat.local</span>
+                    <span className="info-readonly-val">{user.email || `${user.username}@aegischat.local`}</span>
                   </div>
                   <div className="info-readonly-row" style={{ borderBottom: "none" }}>
                     <span className="info-readonly-label">Ngày sinh</span>
-                    <span className="info-readonly-val">{isMinor ? "Tài khoản trẻ em" : "Đã xác minh độ tuổi"}</span>
+                    <span className="info-readonly-val">
+                      {formatDateVn(user.dateOfBirth) || (isMinor ? "Tài khoản trẻ em" : "Đã xác minh độ tuổi")}
+                    </span>
                   </div>
                 </div>
+
+                {renderNoticeBanner(profileNotice, "inline-notice", () => setProfileNotice(null))}
 
                 <button
                   type="button"
                   className="aegis-btn aegis-btn-compact aegis-btn-primary w-full"
                   style={{ height: 34 }}
-                  onClick={handleSaveProfile}
+                  disabled={savingProfile}
+                  onClick={() => void handleSaveProfile()}
                 >
-                  Lưu thay đổi
+                  {savingProfile ? "Đang lưu..." : "Lưu thay đổi"}
                 </button>
               </div>
 
@@ -1613,7 +2076,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   onClick={() => {
                     const next = !blockStrangers;
                     setBlockStrangers(next);
-                    showToast(next ? "Đã bật chặn tin nhắn từ người lạ." : "Tin nhắn từ người lạ sẽ vào Tin nhắn đang chờ.");
+                    showZoneNotice(
+                      "left",
+                      next ? "Đã bật chặn tin nhắn từ người lạ." : "Tin nhắn từ người lạ sẽ vào Tin nhắn đang chờ.",
+                      next ? "success" : "info"
+                    );
                   }}
                 >
                   <span className="switch-knob" />
@@ -1671,7 +2138,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     className={`switch-btn ${notifEnabled ? "on" : ""}`}
                     onClick={() => {
                       setNotifEnabled((v) => !v);
-                      showToast(!notifEnabled ? "Đã bật thông báo tin nhắn." : "Đã tắt thông báo tin nhắn.");
+                      showZoneNotice("left", !notifEnabled ? "Đã bật thông báo tin nhắn." : "Đã tắt thông báo tin nhắn.", "info");
                     }}
                   >
                     <span className="switch-knob" />
@@ -1768,7 +2235,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   type="password"
                   placeholder="Nhập mật khẩu hiện tại"
                   value={pwdCurrent}
-                  onChange={(e) => setPwdCurrent(e.target.value)}
+                  onChange={(e) => {
+                    setPwdCurrent(e.target.value);
+                    if (passwordNotice) setPasswordNotice(null);
+                  }}
                 />
                 <label className="field-label" htmlFor="pwd-new">
                   Mật khẩu mới
@@ -1779,7 +2249,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   type="password"
                   placeholder="Ít nhất 8 ký tự"
                   value={pwdNew}
-                  onChange={(e) => setPwdNew(e.target.value)}
+                  onChange={(e) => {
+                    setPwdNew(e.target.value);
+                    if (passwordNotice) setPasswordNotice(null);
+                  }}
                 />
                 <label className="field-label" htmlFor="pwd-cf">
                   Xác nhận mật khẩu mới
@@ -1790,15 +2263,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   type="password"
                   placeholder="Nhập lại mật khẩu mới"
                   value={pwdConfirm}
-                  onChange={(e) => setPwdConfirm(e.target.value)}
+                  onChange={(e) => {
+                    setPwdConfirm(e.target.value);
+                    if (passwordNotice) setPasswordNotice(null);
+                  }}
                 />
+                {renderNoticeBanner(passwordNotice, "inline-notice", () => setPasswordNotice(null))}
                 <button
                   type="button"
                   className="aegis-btn aegis-btn-compact aegis-btn-primary w-full"
                   style={{ height: 34 }}
-                  onClick={handleSubmitPassword}
+                  disabled={savingPassword}
+                  onClick={() => void handleSubmitPassword()}
                 >
-                  Cập nhật mật khẩu
+                  {savingPassword ? "Đang cập nhật..." : "Cập nhật mật khẩu"}
                 </button>
               </div>
             </div>
@@ -1825,7 +2303,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <div key={r.id} className="drawer-friend-card">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
-                        {initials(r.name || "U")}
+                        {renderAvatarContent(
+                          r.peerUserId,
+                          r.name || "U",
+                          r.avatarObjectKey || (r.peerUserId ? userDirectory[r.peerUserId]?.avatarObjectKey : null)
+                        )}
                       </div>
                       <div className="font-semibold text-[13px] truncate">{r.name || "Người dùng"}</div>
                     </div>
@@ -1863,7 +2345,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <div key={u.id} className="drawer-friend-card">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
-                        {initials(u.displayName)}
+                        {renderAvatarContent(u.id, u.displayName, u.avatarObjectKey)}
                       </div>
                       <div className="min-w-0">
                         <div className="font-semibold text-[13px] truncate">{u.displayName}</div>
@@ -1877,7 +2359,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       className="aegis-btn aegis-btn-compact aegis-btn-danger-soft"
                       onClick={() => {
                         setBlockedUsers((prev) => prev.filter((x) => x.id !== u.id));
-                        showToast(`Đã bỏ chặn ${u.displayName}.`);
+                        showZoneNotice("left", `Đã bỏ chặn ${u.displayName}.`, "info");
                       }}
                     >
                       Bỏ chặn
@@ -1928,7 +2410,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               ) : (
                 trustLogs.slice(0, 8).map((l) => {
                   const copy = trustEventCopy(l);
-                  const roomName = rooms.find((r) => r.id === l.roomId)?.name || "Cuộc trò chuyện";
+                  const allKnownRooms = [...rooms, ...requestRooms, ...archivedRooms, ...restrictedRooms];
+                  const roomName = l.roomId
+                    ? allKnownRooms.find((r) => r.id === l.roomId)?.name || "Đoạn chat"
+                    : null;
                   return (
                     <div key={l.id} className="drawer-card">
                       <div className="status-event-head">
@@ -1941,10 +2426,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                           <Clock className="h-3 w-3 shrink-0" />
                           <span>{new Date(l.createdAt).toLocaleString("vi-VN")}</span>
                         </span>
-                        <span className="status-meta-pill">
-                          <MessageSquare className="h-3 w-3 shrink-0" />
-                          <span className="truncate">{roomName}</span>
-                        </span>
+                        {roomName && (
+                          <span className="status-meta-pill">
+                            <MessageSquare className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{roomName}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1953,6 +2440,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
           </div>
         </div>
+        {renderNoticeBanner(leftNotice, "zone-notice left-zone-notice", () => clearZoneNotice("left"))}
       </aside>
 
       {/* ==================== KHUNG CHAT GIỮA (Floating Pill Header & Composer trên Wallpaper) ==================== */}
@@ -1976,14 +2464,19 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   renderGroupAvatar(38, 7.5, true)
                 ) : (
                   <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 38, height: 38 }}>
-                    {initials(roomDisplayName)}
+                    {renderAvatarContent(
+                      selectedRoom?.peerUserId,
+                      roomDisplayName,
+                      selectedRoom?.avatarObjectKey ||
+                        (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
+                    )}
                     <span className="online-dot" />
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="font-bold text-[14.5px] truncate">{roomDisplayName}</div>
                   <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                    {isRequestRoom ? "Tin nhắn đang chờ" : "Đang hoạt động"}
+                    {isRequestRoom ? "Tin nhắn đang chờ" : isDirectStrangerRoom ? "Chưa kết bạn" : "Đang hoạt động"}
                   </div>
                 </div>
               </div>
@@ -2003,6 +2496,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               </button>
             </header>
           )}
+
+          {renderNoticeBanner(centerNotice, "zone-notice center-zone-notice", () => clearZoneNotice("center"))}
 
           {inChatSearchOpen && !newMsgOpen && (
             <div className="staged-attach-bar" style={{ marginTop: 8 }}>
@@ -2051,24 +2546,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 <input
                   type="text"
                   className="new-msg-input"
-                  placeholder="Nhập tên hoặc @username bạn bè..."
+                  placeholder="Nhập tên hoặc @username..."
                   value={newMsgQuery}
-                  onChange={(e) => {
-                    setNewMsgQuery(e.target.value);
-                    void apiClient
-                      .searchUsers(e.target.value.trim())
-                      .then((res) => {
-                        mergeDirectory(res);
-                        setNewMsgCandidates(res);
-                      })
-                      .catch(() => undefined);
-                  }}
+                  onChange={(e) => setNewMsgQuery(e.target.value)}
+                  autoFocus
                 />
                 <button
                   type="button"
                   className="icon-circle"
                   onClick={() => {
                     setNewMsgOpen(false);
+                    setNewMsgQuery("");
                     setSelectedRecipients([]);
                   }}
                 >
@@ -2076,42 +2564,123 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto p-2.5">
-                <div className="px-2.5 py-1.5 text-xs font-bold" style={{ color: "var(--text-secondary)" }}>
-                  Danh bạ của bạn
-                </div>
-                {newMsgCandidates.map((u) => {
-                  const isStranger = !friendUserIds.has(u.id);
-                  const picked = selectedRecipients.some((r) => r.id === u.id);
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      className="contact-row"
-                      style={picked ? { background: "var(--brand-tint)" } : undefined}
-                      onClick={() => toggleRecipient(u)}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <span className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36 }}>
-                          {initials(u.displayName)}
-                        </span>
-                        <span>
-                          <div className="font-semibold text-xs">{u.displayName}</div>
-                          <div className="text-[11px] mono" style={{ color: "var(--text-secondary)" }}>
-                            @{u.username}
-                          </div>
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        {isStranger && (
-                          <span className="aegis-badge badge-neutral" style={{ fontSize: 10 }}>
-                            Người lạ
+                {(() => {
+                  const trimmedQuery = newMsgQuery.trim();
+                  const hasSearchQuery = trimmedQuery.replace(/^@+/, "").trim().length > 0;
+                  const hasStrangerSelected = selectedRecipients.some((r) => !friendUserIds.has(r.id));
+
+                  const renderCandidateRow = (u: UserSearchItem) => {
+                    const isStranger = !friendUserIds.has(u.id);
+                    const picked = selectedRecipients.some((r) => r.id === u.id);
+                    const blocksStrangers = isStranger && u.allowStrangerMessages === false;
+                    const disabledForGroup =
+                      !picked && ((isStranger && selectedRecipients.length >= 1) || (!isStranger && hasStrangerSelected));
+                    const rowDisabled = blocksStrangers || disabledForGroup;
+
+                    let badgeLabel: string | null = null;
+                    if (blocksStrangers) badgeLabel = "Không nhận tin người lạ";
+                    else if (disabledForGroup && isStranger) badgeLabel = "Cần kết bạn để tạo nhóm";
+                    else if (disabledForGroup && !isStranger) badgeLabel = "Người lạ chỉ nhắn 1-1";
+                    else if (isStranger) badgeLabel = "Người lạ";
+
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        className="contact-row"
+                        disabled={rowDisabled}
+                        style={{
+                          ...(picked ? { background: "var(--brand-tint)" } : {}),
+                          ...(rowDisabled ? { opacity: 0.55, cursor: "not-allowed" } : {})
+                        }}
+                        onClick={() => toggleRecipient(u)}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36 }}>
+                            {renderAvatarContent(u.id, u.displayName, u.avatarObjectKey)}
                           </span>
+                          <span className="min-w-0 text-left">
+                            <div className="font-semibold text-xs truncate">{u.displayName}</div>
+                            <div className="text-[11px] mono truncate" style={{ color: "var(--text-secondary)" }}>
+                              @{u.username}
+                            </div>
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {badgeLabel && (
+                            <span className="aegis-badge badge-neutral" style={{ fontSize: 10 }}>
+                              {badgeLabel}
+                            </span>
+                          )}
+                          {picked && <Check className="h-4 w-4" style={{ color: "var(--brand)" }} />}
+                        </span>
+                      </button>
+                    );
+                  };
+
+                  if (!hasSearchQuery) {
+                    return (
+                      <>
+                        <div className="px-2.5 py-1.5 text-xs font-bold" style={{ color: "var(--text-secondary)" }}>
+                          Bạn bè của bạn ({defaultFriendCandidates.length})
+                        </div>
+                        {defaultFriendCandidates.length === 0 ? (
+                          <p className="px-3 py-6 text-center text-xs" style={{ color: "var(--text-secondary)" }}>
+                            Bạn chưa có bạn bè nào. Hãy nhập tên hoặc @username để tìm người dùng.
+                          </p>
+                        ) : (
+                          defaultFriendCandidates.map(renderCandidateRow)
                         )}
-                        {picked && <Check className="h-4 w-4" style={{ color: "var(--brand)" }} />}
-                      </span>
-                    </button>
+                        <p className="px-3 pt-4 pb-2 text-center text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                          Nhập tên hoặc @username để tìm thêm người dùng trên AegisChat
+                        </p>
+                      </>
+                    );
+                  }
+
+                  const friendMatches = newMsgCandidates.filter((u) => friendUserIds.has(u.id));
+                  const strangerMatches = newMsgCandidates.filter((u) => !friendUserIds.has(u.id));
+
+                  if (newMsgLoading && newMsgCandidates.length === 0) {
+                    return (
+                      <p className="px-3 py-8 text-center text-xs" style={{ color: "var(--text-secondary)" }}>
+                        Đang tìm kiếm...
+                      </p>
+                    );
+                  }
+
+                  if (friendMatches.length === 0 && strangerMatches.length === 0) {
+                    return (
+                      <p className="px-3 py-8 text-center text-xs" style={{ color: "var(--text-secondary)" }}>
+                        Không tìm thấy người dùng nào khớp với &ldquo;{trimmedQuery}&rdquo;.
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <>
+                      {friendMatches.length > 0 && (
+                        <>
+                          <div className="px-2.5 py-1.5 text-xs font-bold" style={{ color: "var(--text-secondary)" }}>
+                            Bạn bè ({friendMatches.length})
+                          </div>
+                          {friendMatches.map(renderCandidateRow)}
+                        </>
+                      )}
+                      {strangerMatches.length > 0 && (
+                        <>
+                          <div
+                            className="px-2.5 pt-3 pb-1.5 text-xs font-bold"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            Người dùng khác trên AegisChat ({strangerMatches.length})
+                          </div>
+                          {strangerMatches.map(renderCandidateRow)}
+                        </>
+                      )}
+                    </>
                   );
-                })}
+                })()}
               </div>
             </div>
           ) : (
@@ -2122,13 +2691,39 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     renderGroupAvatar(56, 10.5, false)
                   ) : (
                     <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 52, height: 52, fontSize: 17 }}>
-                      {initials(roomDisplayName)}
+                      {renderAvatarContent(
+                        selectedRoom?.peerUserId,
+                        roomDisplayName,
+                        selectedRoom?.avatarObjectKey ||
+                          (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
+                      )}
                     </div>
                   )}
                   <div className="font-bold text-[15px]">{roomDisplayName}</div>
                   {!isGroupRoom && (
-                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                      {isRequestRoom ? "Hai bạn chưa kết bạn trên AegisChat" : "Hai bạn đã kết bạn trên AegisChat"}
+                    <div className="flex flex-col items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      <div>
+                        {isRequestRoom || isDirectStrangerRoom
+                          ? "Hai bạn chưa kết bạn trên AegisChat"
+                          : "Hai bạn đã kết bạn trên AegisChat"}
+                      </div>
+                      {isDirectStrangerRoom && !isRequestRoom && selectedRoom?.peerUserId && (
+                        <>
+                          <div className="text-[11.5px] max-w-sm text-center">
+                            Tin nhắn bạn gửi sẽ nằm trong <strong>Tin nhắn chờ</strong> cho đến khi đối phương chấp nhận.
+                          </div>
+                          <button
+                            type="button"
+                            className={`aegis-btn aegis-btn-compact mt-0.5 ${
+                              sentRequestIds.has(selectedRoom.peerUserId) ? "aegis-btn-subtle" : "aegis-btn-brand-soft"
+                            }`}
+                            disabled={sentRequestIds.has(selectedRoom.peerUserId)}
+                            onClick={() => void handleSendFriendRequest(selectedRoom.peerUserId!, "center")}
+                          >
+                            {sentRequestIds.has(selectedRoom.peerUserId) ? "Đã gửi lời mời" : "Thêm bạn"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2147,7 +2742,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <div key={m.id} className="flex flex-col gap-2">
                     {showTimeDivider && <div className="time-divider">{formatTimeShort(m.createdAt)}</div>}
                     <div className={`msg-group msg-pop ${mine ? "me" : "them"}`}>
-                      {!mine && <div className={`msg-avatar ${avatarToneClass(m.senderId)}`}>{initials(senderName)}</div>}
+                      {!mine && (
+                        <div className={`msg-avatar ${avatarToneClass(m.senderId)}`}>
+                          {renderAvatarContent(m.senderId, senderName, senderInfo?.avatarObjectKey)}
+                        </div>
+                      )}
                       <div className="msg-stack">
                         {!mine && isGroupRoom && <span className={`sender-name ${senderToneClass(m.senderId)}`}>{senderName}</span>}
                         {m.messageType === "IMAGE" || m.messageType === "VIDEO" ? (
@@ -2164,13 +2763,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                           ) : m.messageType === "IMAGE" ? (
                             <ImageMessageBubble
                               message={m}
-                              viewer={effectiveViewer}
+                              viewer={user}
                               onAppealOrReport={(msg, type) => setAppealTarget({ message: msg, type })}
                             />
                           ) : (
                             <VideoMessageBubble
                               message={m}
-                              viewer={effectiveViewer}
+                              viewer={user}
                               onAppealOrReport={(msg, type) => setAppealTarget({ message: msg, type })}
                             />
                           )
@@ -2207,7 +2806,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 <button
                   type="button"
                   className="aegis-btn aegis-btn-sm aegis-btn-primary"
-                  onClick={() => void handleMoveRoomFolder(selectedRoom.id, "INBOX", `Đã chấp nhận ${roomDisplayName}!`)}
+                  onClick={() =>
+                    void handleMoveRoomFolder(selectedRoom.id, "INBOX", `Đã chấp nhận ${roomDisplayName}!`, "center")
+                  }
                 >
                   Chấp nhận
                 </button>
@@ -2218,7 +2819,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     void handleMoveRoomFolder(
                       selectedRoom.id,
                       "RESTRICTED",
-                      `Đã chuyển ${roomDisplayName} vào Tài khoản đã hạn chế.`
+                      `Đã chuyển ${roomDisplayName} vào Tài khoản đã hạn chế.`,
+                      "center"
                     )
                   }
                 >
@@ -2229,7 +2831,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   className="aegis-btn aegis-btn-sm aegis-btn-danger"
                   onClick={() => {
                     if (peerUserForDirect) setBlockedUsers((prev) => [...prev, peerUserForDirect]);
-                    void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", `Đã xóa & chặn ${roomDisplayName}.`);
+                    void handleMoveRoomFolder(
+                      selectedRoom.id,
+                      "RESTRICTED",
+                      `Đã xóa & chặn ${roomDisplayName}.`,
+                      "center"
+                    );
                   }}
                 >
                   Xóa / Chặn
@@ -2238,6 +2845,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
           ) : (
             <>
+              {newMsgOpen && selectedRecipients.some((r) => !friendUserIds.has(r.id)) && (
+                <div
+                  className="px-3 py-1.5 text-[11.5px] text-center"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Tin nhắn gửi tới người lạ sẽ vào mục <strong>Tin nhắn chờ</strong> của đối phương.
+                </div>
+              )}
               {stagedAttachment && (
                 <div className="staged-attach-bar">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -2389,12 +3004,19 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </button>
           </div>
 
+          {renderNoticeBanner(rightNotice, "zone-notice right-zone-notice", () => clearZoneNotice("right"))}
+
           <div className="right-profile">
             {isGroupRoom ? (
               renderGroupAvatar(74, 14, false)
             ) : (
               <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 74, height: 74, fontSize: 22 }}>
-                {initials(roomDisplayName)}
+                {renderAvatarContent(
+                  selectedRoom?.peerUserId,
+                  roomDisplayName,
+                  selectedRoom?.avatarObjectKey ||
+                    (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
+                )}
                 <span className="online-dot" />
               </div>
             )}
@@ -2417,7 +3039,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 if (selectedRoom) {
                   void apiClient.updateMemberState(selectedRoom.id, undefined, next).catch(() => undefined);
                 }
-                showToast(next ? "Đã tắt thông báo đoạn chat này" : "Đã bật lại thông báo");
+                showZoneNotice("right", next ? "Đã tắt thông báo đoạn chat này" : "Đã bật lại thông báo", "info");
               }}
             >
               {roomMuted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
@@ -2440,7 +3062,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 className="right-action-box"
                 onClick={() =>
                   selectedRoom &&
-                  void handleMoveRoomFolder(selectedRoom.id, "ARCHIVED", `Đã rời / lưu trữ nhóm ${roomDisplayName}.`)
+                  void handleMoveRoomFolder(
+                    selectedRoom.id,
+                    "ARCHIVED",
+                    `Đã rời / lưu trữ nhóm ${roomDisplayName}.`,
+                    "right"
+                  )
                 }
               >
                 <LogOut className="h-4 w-4" />
@@ -2452,7 +3079,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 className="right-action-box"
                 onClick={() =>
                   selectedRoom &&
-                  void handleMoveRoomFolder(selectedRoom.id, "ARCHIVED", "Đã lưu trữ đoạn chat.")
+                  void handleMoveRoomFolder(selectedRoom.id, "ARCHIVED", "Đã lưu trữ đoạn chat.", "right")
                 }
               >
                 <Archive className="h-4 w-4" />
@@ -2476,7 +3103,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   type="button"
                   className="aegis-btn aegis-btn-sm aegis-btn-subtle"
                   style={{ padding: "4px 8px", fontSize: 11 }}
-                  onClick={() => void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", "Đã hạn chế tài khoản này.")}
+                  onClick={() => void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", "Đã hạn chế tài khoản này.", "right")}
                 >
                   Hạn chế
                 </button>
@@ -2486,7 +3113,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   style={{ padding: "4px 8px", fontSize: 11, color: "var(--danger)" }}
                   onClick={() => {
                     if (peerUserForDirect) setBlockedUsers((prev) => [...prev, peerUserForDirect]);
-                    showToast(`Đã chặn ${roomDisplayName}.`);
+                    showZoneNotice("right", `Đã chặn ${roomDisplayName}.`, "warning");
                   }}
                 >
                   Chặn
@@ -2539,7 +3166,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <div key={mb.id} className="member-row">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className={`aegis-avatar ${avatarToneClass(mb.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
-                            {initials(mb.displayName)}
+                            {renderAvatarContent(
+                              mb.id,
+                              mb.displayName,
+                              mb.avatarObjectKey || (mb.id === user.id ? user.avatarObjectKey : userDirectory[mb.id]?.avatarObjectKey)
+                            )}
                             <span className="online-dot" />
                           </div>
                           <div className="min-w-0">
@@ -2549,7 +3180,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             </div>
                           </div>
                         </div>
-                        {mb.isOwner && mb.id === user.id ? (
+                        {mb.isOwner ? (
                           <span className="owner-pill">Chủ phòng</span>
                         ) : (
                           !isFriend && (
@@ -2558,7 +3189,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                               className="aegis-btn aegis-btn-sm aegis-btn-primary"
                               style={{ padding: "3px 9px", fontSize: 11 }}
                               disabled={alreadySent}
-                              onClick={() => void handleSendFriendRequest(mb.id)}
+                              onClick={() => void handleSendFriendRequest(mb.id, "right")}
                             >
                               {alreadySent ? "Đã gửi" : "Thêm bạn"}
                             </button>
@@ -2677,11 +3308,132 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               className="tg-fab"
               style={{ width: 44, height: 44 }}
               title="Thêm thành viên vào nhóm"
-              onClick={() => openLeftPane("friends")}
+              onClick={() => {
+                setAddMemberFilter("");
+                setSelectedNewMembers([]);
+                setRightAddMemberOpen(true);
+              }}
             >
               <UserPlus className="h-[18px] w-[18px]" />
             </button>
           )}
+        </div>
+
+        {/* Ngăn kéo Thêm thành viên vào nhóm */}
+        <div className={`right-pane-sub ${rightAddMemberOpen ? "active" : ""}`}>
+          <div className="right-head">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="icon-circle"
+                style={{ width: 30, height: 30 }}
+                onClick={() => setRightAddMemberOpen(false)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="font-bold text-[15px]">Thêm thành viên</span>
+            </div>
+          </div>
+
+          <div className="px-3 pt-2.5 pb-2 border-b shrink-0">
+            <div className="search-pill">
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <input
+                type="text"
+                placeholder="Tìm bạn bè theo tên hoặc @username..."
+                value={addMemberFilter}
+                onChange={(e) => setAddMemberFilter(e.target.value)}
+              />
+            </div>
+            {selectedNewMembers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {selectedNewMembers.map((uid) => {
+                  const u = userDirectory[uid] || defaultFriendCandidates.find((f) => f.id === uid);
+                  return (
+                    <span key={uid} className="recipient-chip">
+                      {u?.displayName || "Bạn bè"}
+                      <button
+                        type="button"
+                        title="Bỏ chọn"
+                        onClick={() => setSelectedNewMembers((prev) => prev.filter((id) => id !== uid))}
+                      >
+                        &times;
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="right-scroll flex-1">
+            {addableFriends.length === 0 ? (
+              <div className="py-8 px-3 text-center space-y-2.5">
+                <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  {addMemberFilter.trim()
+                    ? "Không tìm thấy bạn bè phù hợp."
+                    : "Tất cả bạn bè của bạn đều đã ở trong nhóm này."}
+                </p>
+                {!addMemberFilter.trim() && (
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-compact aegis-btn-brand-soft"
+                    onClick={() => {
+                      setRightAddMemberOpen(false);
+                      openLeftPane("friends");
+                      setFriendTab(2);
+                    }}
+                  >
+                    Tìm bạn mới
+                  </button>
+                )}
+              </div>
+            ) : (
+              addableFriends.map((u) => {
+                const picked = selectedNewMembers.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="contact-row"
+                    style={picked ? { background: "var(--brand-tint)" } : undefined}
+                    onClick={() =>
+                      setSelectedNewMembers((prev) =>
+                        prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                      )
+                    }
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
+                        {renderAvatarContent(u.id, u.displayName, u.avatarObjectKey)}
+                      </span>
+                      <span className="min-w-0 text-left">
+                        <div className="font-semibold text-[13px] truncate">{u.displayName}</div>
+                        <div className="text-[11px] mono truncate" style={{ color: "var(--text-secondary)" }}>
+                          @{u.username}
+                        </div>
+                      </span>
+                    </span>
+                    {picked && <Check className="h-4 w-4 shrink-0" style={{ color: "var(--brand)" }} />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="p-3 border-t shrink-0">
+            <button
+              type="button"
+              className="aegis-btn aegis-btn-primary w-full"
+              style={{ height: 36 }}
+              disabled={selectedNewMembers.length === 0 || addingMembers}
+              onClick={() => void handleConfirmAddMembers()}
+            >
+              {addingMembers
+                ? "Đang thêm..."
+                : `Thêm vào nhóm (${selectedNewMembers.length})`}
+            </button>
+          </div>
         </div>
 
         {/* Ngăn kéo Tùy chỉnh đoạn chat */}
@@ -2705,7 +3457,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 <button
                   type="button"
                   className="cust-item"
-                  onClick={() => showToast("Đổi tên nhóm sẽ cập nhật trực tiếp tại đây.")}
+                  onClick={() => showZoneNotice("right", "Đổi tên nhóm sẽ cập nhật trực tiếp tại đây.", "info")}
                 >
                   <Pencil className="h-4 w-4" />
                   <span>Đổi tên đoạn chat</span>
@@ -2713,7 +3465,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 <button
                   type="button"
                   className="cust-item"
-                  onClick={() => showToast("Ảnh nhóm mới sẽ được kiểm duyệt qua AI trước khi lưu.")}
+                  onClick={() => showZoneNotice("right", "Ảnh nhóm mới sẽ được kiểm duyệt qua AI trước khi lưu.", "info")}
                 >
                   <ImageIcon className="h-4 w-4" />
                   <span>Thay đổi ảnh nhóm</span>
@@ -2732,20 +3484,21 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   className={`theme-dot ${roomTheme === p.color ? "active" : ""}`}
                   style={{ background: p.color }}
                   title={p.label}
-                  onClick={() => handleApplyRoomTheme(p)}
+                  onClick={() => handleApplyRoomTheme(p, "right")}
                 />
               ))}
             </div>
             <button
               type="button"
               className="cust-item"
-              onClick={() => showToast("Chỉnh sửa biệt danh thành viên trong đoạn chat.")}
+              onClick={() => showZoneNotice("right", "Chỉnh sửa biệt danh thành viên trong đoạn chat.", "info")}
             >
               <UserIcon className="h-4 w-4" />
               <span>Chỉnh sửa biệt danh</span>
             </button>
           </div>
         </div>
+        {renderNoticeBanner(leftNotice, "zone-notice left-zone-notice", () => clearZoneNotice("left"))}
       </aside>
 
       {/* ==================== MENU ☰ (Spring Pop Telegram Web K) ==================== */}
@@ -2755,13 +3508,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           className="flex items-center gap-2.5 p-2.5 border-b mb-1 cursor-pointer rounded-lg hover:bg-[var(--surface)]"
         >
           <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 38, height: 38 }}>
-            {initials(user.displayName)}
+            {renderAvatarContent(user.id, user.displayName, user.avatarObjectKey)}
             <span className="online-dot" />
           </div>
           <div className="min-w-0">
             <div className="font-bold text-[13.5px] truncate">{user.displayName}</div>
             <div className="text-[11px] mono truncate" style={{ color: "var(--text-secondary)" }}>
-              @{previewAsMinor ? "kid_preview" : user.username}
+              @{user.username}
             </div>
           </div>
         </div>
@@ -2820,25 +3573,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             <span className="switch-knob" />
           </span>
         </div>
-        {user.accountType !== "MINOR" && (
-          <div
-            className="popover-item"
-            onClick={() => {
-              const next = !previewAsMinor;
-              setPreviewAsMinor(next);
-              if (next && settingsSub === "safety") setSettingsSub(null);
-              showToast(next ? "Đang xem thử ở tài khoản trẻ em" : "Đã quay về tài khoản mặc định");
-            }}
-          >
-            <span className="popover-left">
-              <Eye className="h-4 w-4" />
-              <span>Xem thử tài khoản trẻ em</span>
-            </span>
-            <span className={`switch-btn ${previewAsMinor ? "on" : ""}`} style={{ transform: "scale(0.8)" }}>
-              <span className="switch-knob" />
-            </span>
-          </div>
-        )}
         <button type="button" className="popover-item" style={{ color: "var(--danger)" }} onClick={handleLogoutClick}>
           <span className="popover-left">
             <LogOut className="h-4 w-4" />
@@ -2859,10 +3593,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         onOpenChange={(open) => !open && setAppealTarget(null)}
         message={appealTarget?.message ?? null}
         ticketType={appealTarget?.type ?? "FALSE_POSITIVE_APPEAL"}
-        onSubmitted={showToast}
+        onSubmitted={(msg) => showZoneNotice("center", msg, "success")}
       />
-
-      {toast && <div className="aegis-toast">{toast}</div>}
     </div>
   );
 }

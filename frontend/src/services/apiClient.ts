@@ -2,7 +2,7 @@
  * Lớp giao tiếp HTTP tập trung tới Backend Spring Boot (cổng 8088).
  * Tự động đọc Access JWT từ localStorage, gắn header Authorization và chuẩn hóa lỗi qua {@link ApiError}.
  */
-import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, RegisterResponse, UserProfile, UserSearchItem } from "@/types/chat";
+import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
 import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
 
@@ -36,6 +36,11 @@ export const apiStorage = {
     localStorage.removeItem(USER_PROFILE_KEY);
   }
 };
+
+export function getUserAvatarUrl(userId?: string | null, avatarObjectKey?: string | null): string | null {
+  if (!userId || !avatarObjectKey) return null;
+  return `/api/v1/users/${userId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -101,6 +106,28 @@ export const apiClient = {
       body: JSON.stringify({ email })
     }),
   me: () => request<UserProfile>("/api/v1/users/me"),
+  updateProfile: (displayName: string) =>
+    request<UserProfile>("/api/v1/users/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName })
+    }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>("/api/v1/users/me/password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword })
+    }),
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<UserProfile>("/api/v1/users/me/avatar", {
+      method: "POST",
+      body: form
+    });
+  },
+  deleteAvatar: () =>
+    request<UserProfile>("/api/v1/users/me/avatar", {
+      method: "DELETE"
+    }),
   updateShield: (personalShield: "ON" | "OFF") =>
     request<UserProfile>("/api/v1/users/me/shield", {
       method: "PATCH",
@@ -141,6 +168,13 @@ export const apiClient = {
     request<Record<string, unknown>>(`/api/v1/rooms/${roomId}/member-state`, {
       method: "PATCH",
       body: JSON.stringify({ folderStatus, isMuted })
+    }),
+  listRoomMembers: (roomId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members`),
+  addRoomMembers: (roomId: string, memberIds: string[]) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ memberIds })
     }),
   uploadMedia: (roomId: string, mediaType: "IMAGE" | "VIDEO", file: File) => {
     const form = new FormData();
