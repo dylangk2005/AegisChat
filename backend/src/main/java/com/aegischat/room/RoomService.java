@@ -75,32 +75,100 @@ public class RoomService {
         return mapped.isEmpty() ? roomMapper.toRoomDto(room) : mapped.getFirst();
     }
 
+    /** Lấy danh sách ID thành viên của phòng (phục vụ phát sự kiện WebSocket cá nhân). */
+    @Transactional(readOnly = true)
+    public List<UUID> listRoomMemberIds(UUID roomId) {
+        return roomMemberRepository.findByRoomId(roomId).stream()
+                .map(RoomMemberEntity::getUserId)
+                .toList();
+    }
+
     private List<ChatRoomDto> toRoomDtosForViewer(List<ChatRoomEntity> rooms, UUID viewerId) {
         if (rooms.isEmpty()) {
             return List.of();
         }
-        List<UUID> directRoomIds = rooms.stream()
-                .filter(r -> r.getRoomType() == RoomType.DIRECT)
-                .map(ChatRoomEntity::getId)
-                .toList();
+        List<UUID> allRoomIds = rooms.stream().map(ChatRoomEntity::getId).toList();
+        List<String> roomIdStrings = allRoomIds.stream().map(UUID::toString).toList();
 
         Map<UUID, UUID> peerByRoomId = new HashMap<>();
-        if (!directRoomIds.isEmpty()) {
-            for (RoomMemberEntity m : roomMemberRepository.findByRoomIdIn(directRoomIds)) {
+        Map<String, String> nicknameByRoomAndUser = new HashMap<>();
+        Map<UUID, Instant> maxOtherDeliveredByRoom = new HashMap<>();
+        Map<UUID, Instant> maxOtherReadByRoom = new HashMap<>();
+        Map<UUID, RoomType> roomTypeById = new HashMap<>();
+        for (ChatRoomEntity r : rooms) {
+            roomTypeById.put(r.getId(), r.getRoomType());
+        }
+
+        List<RoomMemberEntity> memberships = roomMemberRepository.findByRoomIdIn(allRoomIds);
+        if (memberships != null) {
+            for (RoomMemberEntity m : memberships) {
                 if (!m.getUserId().equals(viewerId)) {
-                    peerByRoomId.putIfAbsent(m.getRoomId(), m.getUserId());
+                    if (roomTypeById.get(m.getRoomId()) == RoomType.DIRECT) {
+                        peerByRoomId.putIfAbsent(m.getRoomId(), m.getUserId());
+                    }
+                    if (m.getLastDeliveredAt() != null) {
+                        Instant cur = maxOtherDeliveredByRoom.get(m.getRoomId());
+                        if (cur == null || m.getLastDeliveredAt().isAfter(cur)) {
+                            maxOtherDeliveredByRoom.put(m.getRoomId(), m.getLastDeliveredAt());
+                        }
+                    }
+                    if (m.getLastReadAt() != null) {
+                        Instant cur = maxOtherReadByRoom.get(m.getRoomId());
+                        if (cur == null || m.getLastReadAt().isAfter(cur)) {
+                            maxOtherReadByRoom.put(m.getRoomId(), m.getLastReadAt());
+                        }
+                    }
+                }
+                if (m.getNickname() != null && !m.getNickname().isBlank()) {
+                    nicknameByRoomAndUser.put(m.getRoomId() + ":" + m.getUserId(), m.getNickname().trim());
                 }
             }
         }
 
+        Map<UUID, ChatMessageDocument> latestByRoomId = new HashMap<>();
+        List<ChatMessageDocument> latestDocs = chatMessageRepository.findLatestMessagesByRoomIds(roomIdStrings);
+        if (latestDocs != null) {
+            for (ChatMessageDocument doc : latestDocs) {
+                UUID rid = parseUuidOrNull(doc.getRoomId());
+                if (rid != null) {
+                    latestByRoomId.put(rid, doc);
+                }
+            }
+        }
+
+        Set<UUID> neededUserIds = new HashSet<>(peerByRoomId.values());
+        for (ChatMessageDocument doc : latestByRoomId.values()) {
+            UUID sid = parseUuidOrNull(doc.getSenderId());
+            if (sid != null) {
+                neededUserIds.add(sid);
+            }
+        }
+
         Map<UUID, UserEntity> usersById = new HashMap<>();
-        if (!peerByRoomId.isEmpty()) {
-            userRepository.findAllById(new HashSet<>(peerByRoomId.values()))
+        if (!neededUserIds.isEmpty()) {
+            userRepository.findAllById(neededUserIds)
                     .forEach(u -> usersById.put(u.getId(), u));
         }
 
         return rooms.stream().map(room -> {
             ChatRoomDto dto = roomMapper.toRoomDto(room);
+            ChatMessageDocument latest = latestByRoomId.get(room.getId());
+            String preview = formatMessagePreview(latest);
+            Instant lastAt = latest != null ? latest.getCreatedAt() : null;
+            UUID senderId = latest != null ? parseUuidOrNull(latest.getSenderId()) : null;
+            String senderName = null;
+            if (senderId != null) {
+                senderName = nicknameByRoomAndUser.get(room.getId() + ":" + senderId);
+                if (senderName == null) {
+                    UserEntity sender = usersById.get(senderId);
+                    senderName = sender != null ? sender.getDisplayName() : null;
+                }
+            }
+            MessageType lastType = latest != null ? latest.getMessageType() : null;
+            ModerationStatus lastStatus = latest != null ? latest.getModerationStatus() : null;
+            Instant peerMaxDelivered = maxOtherDeliveredByRoom.get(room.getId());
+            Instant peerMaxRead = maxOtherReadByRoom.get(room.getId());
+
             if (room.getRoomType() == RoomType.DIRECT) {
                 UUID peerId = peerByRoomId.get(room.getId());
                 UserEntity peer = peerId != null ? usersById.get(peerId) : null;
@@ -108,11 +176,67 @@ public class RoomService {
                 String peerAvatar = peer != null ? peer.getAvatarObjectKey() : dto.avatarObjectKey();
                 return new ChatRoomDto(
                         dto.id(), peerName, dto.roomType(), peerAvatar,
-                        dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId
+                        dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId,
+                        preview, lastAt, senderId, senderName, lastType, lastStatus,
+                        peerMaxDelivered, peerMaxRead
                 );
             }
-            return dto;
-        }).toList();
+            return new ChatRoomDto(
+                    dto.id(), dto.name(), dto.roomType(), dto.avatarObjectKey(),
+                    dto.themeColor(), dto.createdBy(), dto.createdAt(), null,
+                    preview, lastAt, senderId, senderName, lastType, lastStatus,
+                    peerMaxDelivered, peerMaxRead
+            );
+        }).sorted(Comparator.comparing(
+                (ChatRoomDto d) -> d.lastMessageAt() != null ? d.lastMessageAt() : d.createdAt(),
+                Comparator.nullsLast(Comparator.reverseOrder())
+        )).toList();
+    }
+
+    private static String formatMessagePreview(ChatMessageDocument doc) {
+        if (doc == null) {
+            return null;
+        }
+        MessageType type = doc.getMessageType();
+        ModerationStatus status = doc.getModerationStatus();
+        if (type == MessageType.IMAGE) {
+            if (status == ModerationStatus.BLOCKED) {
+                return "Ảnh đã bị ẩn do vi phạm";
+            }
+            if (status == ModerationStatus.PENDING || status == ModerationStatus.PREMOD_HOLD) {
+                return "Đang kiểm duyệt một ảnh...";
+            }
+            return "Đã gửi một ảnh";
+        }
+        if (type == MessageType.VIDEO) {
+            if (status == ModerationStatus.BLOCKED) {
+                return "Video đã bị ẩn do vi phạm";
+            }
+            if (status == ModerationStatus.PENDING || status == ModerationStatus.PREMOD_HOLD) {
+                return "Đang kiểm duyệt một video...";
+            }
+            return "Đã gửi một video";
+        }
+        String raw = doc.getTextContent();
+        if (raw == null) {
+            return "";
+        }
+        String normalized = raw.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > 60) {
+            return normalized.substring(0, 60) + "...";
+        }
+        return normalized;
+    }
+
+    private static UUID parseUuidOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     /** Tạo phòng 1-1 (tôn trọng cài đặt chặn tin nhắn người lạ) hoặc phòng nhóm (chỉ thêm bạn ACCEPTED). */
@@ -199,6 +323,76 @@ public class RoomService {
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "User is not a member of this room."));
     }
 
+    /** Tôn trọng quyền riêng tư: không phát trạng thái Đang soạn tin với phòng REQUEST hoặc RESTRICTED. */
+    @Transactional(readOnly = true)
+    public boolean canBroadcastTyping(UUID roomId, UUID userId) {
+        return roomMemberRepository.findByRoomIdAndUserId(roomId, userId)
+                .map(m -> m.getFolderStatus() != FolderStatus.REQUEST && m.getFolderStatus() != FolderStatus.RESTRICTED)
+                .orElse(false);
+    }
+
+    /** Cập nhật mốc Đã nhận đơn điệu (bỏ qua âm thầm với phòng REQUEST / RESTRICTED để giữ quyền riêng tư). */
+    @Transactional
+    public Optional<RoomMemberEntity> markDelivered(UUID roomId, UUID userId) {
+        RoomMemberEntity member = assertRoomMember(roomId, userId);
+        if (member.getFolderStatus() == FolderStatus.REQUEST || member.getFolderStatus() == FolderStatus.RESTRICTED) {
+            return Optional.empty();
+        }
+        Instant now = Instant.now();
+        if (member.getLastDeliveredAt() == null || now.isAfter(member.getLastDeliveredAt())) {
+            member.setLastDeliveredAt(now);
+        }
+        return Optional.of(roomMemberRepository.save(member));
+    }
+
+    /** Cập nhật đồng thời mốc Đã nhận và Đã xem đơn điệu (bỏ qua âm thầm với phòng REQUEST / RESTRICTED). */
+    @Transactional
+    public Optional<RoomMemberEntity> markRead(UUID roomId, UUID userId) {
+        RoomMemberEntity member = assertRoomMember(roomId, userId);
+        if (member.getFolderStatus() == FolderStatus.REQUEST || member.getFolderStatus() == FolderStatus.RESTRICTED) {
+            return Optional.empty();
+        }
+        Instant now = Instant.now();
+        if (member.getLastDeliveredAt() == null || now.isAfter(member.getLastDeliveredAt())) {
+            member.setLastDeliveredAt(now);
+        }
+        if (member.getLastReadAt() == null || now.isAfter(member.getLastReadAt())) {
+            member.setLastReadAt(now);
+        }
+        return Optional.of(roomMemberRepository.save(member));
+    }
+
+    /** Đánh dấu Đã nhận hàng loạt cho mọi phòng INBOX / ARCHIVED khi người dùng mở lại app / nối WebSocket. */
+    @Transactional
+    public List<RoomMemberEntity> markAllActiveRoomsDelivered(UUID userId) {
+        List<RoomMemberEntity> targets = new ArrayList<>();
+        List<RoomMemberEntity> inbox = roomMemberRepository.findByUserIdAndFolderStatus(userId, FolderStatus.INBOX);
+        List<RoomMemberEntity> archived = roomMemberRepository.findByUserIdAndFolderStatus(userId, FolderStatus.ARCHIVED);
+        if (inbox != null) targets.addAll(inbox);
+        if (archived != null) targets.addAll(archived);
+        if (targets.isEmpty()) {
+            return List.of();
+        }
+        Instant now = Instant.now();
+        for (RoomMemberEntity m : targets) {
+            if (m.getLastDeliveredAt() == null || now.isAfter(m.getLastDeliveredAt())) {
+                m.setLastDeliveredAt(now);
+            }
+        }
+        return roomMemberRepository.saveAll(targets);
+    }
+
+    /** Dựng payload sự kiện RECEIPT_UPDATED dùng chung cho cả STOMP và REST (cho phép giá trị nullable). */
+    public static Map<String, Object> buildReceiptEvent(RoomMemberEntity member) {
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("eventType", "RECEIPT_UPDATED");
+        event.put("roomId", member.getRoomId().toString());
+        event.put("userId", member.getUserId().toString());
+        event.put("lastDeliveredAt", member.getLastDeliveredAt() != null ? member.getLastDeliveredAt().toString() : null);
+        event.put("lastReadAt", member.getLastReadAt() != null ? member.getLastReadAt().toString() : null);
+        return event;
+    }
+
     /** Lưu tin nhắn văn bản kèm danh sách link trích xuất vào MongoDB. */
     public ChatMessageDocument saveTextMessage(UUID roomId, UUID senderId, String textContent) {
         assertRoomMember(roomId, senderId);
@@ -248,7 +442,9 @@ public class RoomService {
                             m.getNickname(),
                             u.getAvatarObjectKey(),
                             m.getMemberRole(),
-                            m.getJoinedAt()
+                            m.getJoinedAt(),
+                            m.getLastDeliveredAt(),
+                            m.getLastReadAt()
                     );
                 })
                 .filter(Objects::nonNull)

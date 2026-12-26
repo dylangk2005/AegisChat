@@ -24,6 +24,8 @@ public class ChatStompController {
 
     public record TypingPayload(UUID roomId, boolean isTyping) {}
 
+    public record ReceiptPayload(UUID roomId) {}
+
     @MessageMapping("/chat.sendText")
     public void sendText(@Payload SendTextPayload payload, Principal principal) {
         UUID senderId = UUID.fromString(principal.getName());
@@ -35,17 +37,67 @@ public class ChatStompController {
                         "message", doc
                 )
         );
+        Map<String, Object> roomEvent = Map.of(
+                "eventType", "NEW_MESSAGE_TEXT",
+                "roomId", payload.roomId().toString(),
+                "senderId", senderId.toString(),
+                "createdAt", doc.getCreatedAt().toString()
+        );
+        for (UUID memberId : roomService.listRoomMemberIds(payload.roomId())) {
+            messagingTemplate.convertAndSendToUser(
+                    memberId.toString(),
+                    "/queue/room-events",
+                    (Object) roomEvent
+            );
+        }
     }
 
     @MessageMapping("/chat.typing")
     public void typing(@Payload TypingPayload payload, Principal principal) {
+        UUID userId = UUID.fromString(principal.getName());
+        if (!roomService.canBroadcastTyping(payload.roomId(), userId)) {
+            return;
+        }
+        Map<String, Object> typingEvent = Map.of(
+                "eventType", "TYPING",
+                "roomId", payload.roomId().toString(),
+                "userId", userId.toString(),
+                "isTyping", payload.isTyping()
+        );
         messagingTemplate.convertAndSend(
                 "/topic/room." + payload.roomId(),
-                (Object) Map.of(
-                        "eventType", "TYPING",
-                        "userId", principal.getName(),
-                        "isTyping", payload.isTyping()
-                )
+                (Object) typingEvent
         );
+        for (UUID memberId : roomService.listRoomMemberIds(payload.roomId())) {
+            messagingTemplate.convertAndSendToUser(
+                    memberId.toString(),
+                    "/queue/room-events",
+                    (Object) typingEvent
+            );
+        }
+    }
+
+    @MessageMapping("/chat.delivered")
+    public void markDelivered(@Payload ReceiptPayload payload, Principal principal) {
+        UUID userId = UUID.fromString(principal.getName());
+        roomService.markDelivered(payload.roomId(), userId).ifPresent(member -> {
+            Map<String, Object> event = RoomService.buildReceiptEvent(member);
+            messagingTemplate.convertAndSend("/topic/room." + payload.roomId(), (Object) event);
+            for (UUID memberId : roomService.listRoomMemberIds(payload.roomId())) {
+                messagingTemplate.convertAndSendToUser(memberId.toString(), "/queue/room-events", (Object) event);
+            }
+        });
+    }
+
+    @MessageMapping("/chat.read")
+    public void markRead(@Payload ReceiptPayload payload, Principal principal) {
+        UUID userId = UUID.fromString(principal.getName());
+        roomService.markRead(payload.roomId(), userId).ifPresent(member -> {
+            Map<String, Object> event = RoomService.buildReceiptEvent(member);
+            messagingTemplate.convertAndSend("/topic/room." + payload.roomId(), (Object) event);
+            for (UUID memberId : roomService.listRoomMemberIds(payload.roomId())) {
+                messagingTemplate.convertAndSendToUser(memberId.toString(), "/queue/room-events", (Object) event);
+            }
+        });
     }
 }

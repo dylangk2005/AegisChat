@@ -50,6 +50,12 @@ public class RoomMemberEntity {
     @Column(name = "is_muted", nullable = false)
     private boolean isMuted = false;
 
+    @Column(name = "last_delivered_at")
+    private Instant lastDeliveredAt;
+
+    @Column(name = "last_read_at")
+    private Instant lastReadAt;
+
     @Builder.Default
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt = Instant.now();

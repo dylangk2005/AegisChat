@@ -5,11 +5,13 @@ import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
+import com.aegischat.common.entity.RoomMemberEntity;
 import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.mapper.RoomMapper;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -31,6 +34,7 @@ public class RoomController {
 
     private final RoomService roomService;
     private final RoomMapper roomMapper;
+    private final SimpMessagingTemplate messagingTemplate;
 
     public record CreateRoomRequest(RoomType roomType, String name, List<UUID> memberIds) {}
 
@@ -170,6 +174,33 @@ public class RoomController {
     ) {
         roomService.leaveGroup(roomId, claims.userId());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Đánh dấu Đã xem cho phòng hiện tại và phát RECEIPT_UPDATED cho các thành viên. */
+    @PostMapping("/{roomId}/read")
+    public ResponseEntity<Void> markRoomRead(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        roomService.markRead(roomId, claims.userId()).ifPresent(this::broadcastReceipt);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Đánh dấu Đã nhận hàng loạt cho mọi phòng INBOX / ARCHIVED khi người dùng mở lại app. */
+    @PostMapping("/ack-delivered")
+    public ResponseEntity<Void> ackDeliveredAll(@AuthenticationPrincipal JwtClaims claims) {
+        for (RoomMemberEntity updated : roomService.markAllActiveRoomsDelivered(claims.userId())) {
+            broadcastReceipt(updated);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private void broadcastReceipt(RoomMemberEntity member) {
+        Map<String, Object> event = RoomService.buildReceiptEvent(member);
+        messagingTemplate.convertAndSend("/topic/room." + member.getRoomId(), (Object) event);
+        for (UUID memberId : roomService.listRoomMemberIds(member.getRoomId())) {
+            messagingTemplate.convertAndSendToUser(memberId.toString(), "/queue/room-events", (Object) event);
+        }
     }
 
     /** Cập nhật thư mục cá nhân hoặc trạng thái tắt thông báo của thành viên trong phòng. */

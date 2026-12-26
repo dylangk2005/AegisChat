@@ -10,13 +10,18 @@ import static org.mockito.Mockito.when;
 
 import com.aegischat.auth.AvatarService;
 import com.aegischat.auth.UserRepository;
+import com.aegischat.common.document.ChatMessageDocument;
+import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
 import com.aegischat.common.entity.ChatRoomEntity;
 import com.aegischat.common.entity.FriendshipEntity;
 import com.aegischat.common.entity.RoomMemberEntity;
 import com.aegischat.common.entity.UserEntity;
+import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.FriendshipStatus;
 import com.aegischat.common.enums.MemberRole;
+import com.aegischat.common.enums.MessageType;
+import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.exception.ApiException;
 import com.aegischat.common.mapper.RoomMapper;
@@ -35,6 +40,7 @@ class RoomMembersServiceTest {
 
     private ChatRoomRepository chatRoomRepository;
     private RoomMemberRepository roomMemberRepository;
+    private ChatMessageRepository chatMessageRepository;
     private FriendshipRepository friendshipRepository;
     private UserRepository userRepository;
     private AvatarService avatarService;
@@ -53,7 +59,7 @@ class RoomMembersServiceTest {
         roomMemberRepository = mock(RoomMemberRepository.class);
         friendshipRepository = mock(FriendshipRepository.class);
         userRepository = mock(UserRepository.class);
-        ChatMessageRepository chatMessageRepository = mock(ChatMessageRepository.class);
+        chatMessageRepository = mock(ChatMessageRepository.class);
         MediaAccessFilterService mediaAccessFilterService = mock(MediaAccessFilterService.class);
         avatarService = mock(AvatarService.class);
         RoomMapper roomMapper = Mappers.getMapper(RoomMapper.class);
@@ -252,6 +258,158 @@ class RoomMembersServiceTest {
 
         var clearRes = service.updateMemberNickname(groupId, haiId, tamId, "   ");
         assertThat(clearRes.getFirst().nickname()).isNull();
+    }
+
+    @Test
+    void listRoomDtos_enrichesLatestPreviewsRespectsNicknameAndModerationStatus() {
+        UUID roomImgId = UUID.fromString("22222222-2222-4222-8222-000000000003");
+        UUID roomVidId = UUID.fromString("22222222-2222-4222-8222-000000000004");
+
+        ChatRoomEntity group = ChatRoomEntity.builder()
+                .id(groupId).roomType(RoomType.GROUP).name("Nhóm")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+        ChatRoomEntity roomImg = ChatRoomEntity.builder()
+                .id(roomImgId).roomType(RoomType.DIRECT)
+                .createdAt(Instant.parse("2026-12-21T10:00:00Z")).build();
+        ChatRoomEntity roomVid = ChatRoomEntity.builder()
+                .id(roomVidId).roomType(RoomType.DIRECT)
+                .createdAt(Instant.parse("2026-12-22T10:00:00Z")).build();
+
+        RoomMemberEntity mGroupHai = member(groupId, haiId, MemberRole.OWNER);
+        RoomMemberEntity mGroupTam = member(groupId, tamId, MemberRole.MEMBER);
+        mGroupTam.setNickname("Tâm Bé");
+        RoomMemberEntity mImgHai = member(roomImgId, haiId, MemberRole.MEMBER);
+        RoomMemberEntity mImgTam = member(roomImgId, tamId, MemberRole.MEMBER);
+        RoomMemberEntity mVidHai = member(roomVidId, haiId, MemberRole.MEMBER);
+        RoomMemberEntity mVidLinh = member(roomVidId, linhId, MemberRole.MEMBER);
+
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX))
+                .thenReturn(List.of(mGroupHai, mImgHai, mVidHai));
+        when(chatRoomRepository.findAllById(any()))
+                .thenReturn(List.of(group, roomImg, roomVid));
+        when(roomMemberRepository.findByRoomIdIn(any()))
+                .thenReturn(List.of(mGroupHai, mGroupTam, mImgHai, mImgTam, mVidHai, mVidLinh));
+        when(userRepository.findAllById(any())).thenReturn(List.of(
+                user(tamId, "tam", "Nguyễn Hoài Tâm"),
+                user(linhId, "linh", "Ngô Khánh Linh")
+        ));
+
+        ChatMessageDocument groupDoc = ChatMessageDocument.builder()
+                .id("m1").roomId(groupId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.TEXT).moderationStatus(ModerationStatus.SAFE)
+                .textContent("  Xin chào   mọi người  nhé   ")
+                .createdAt(Instant.parse("2026-12-26T15:00:00Z")).build();
+        ChatMessageDocument imgDoc = ChatMessageDocument.builder()
+                .id("m2").roomId(roomImgId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.IMAGE).moderationStatus(ModerationStatus.PREMOD_HOLD)
+                .createdAt(Instant.parse("2026-12-26T14:00:00Z")).build();
+        ChatMessageDocument vidDoc = ChatMessageDocument.builder()
+                .id("m3").roomId(roomVidId.toString()).senderId(linhId.toString())
+                .messageType(MessageType.VIDEO).moderationStatus(ModerationStatus.BLOCKED)
+                .createdAt(Instant.parse("2026-12-26T16:00:00Z")).build();
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any()))
+                .thenReturn(List.of(groupDoc, imgDoc, vidDoc));
+
+        List<ChatRoomDto> result = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(result).extracting(ChatRoomDto::id).containsExactly(roomVidId, groupId, roomImgId);
+        assertThat(result.get(0).lastMessagePreview()).isEqualTo("Video đã bị ẩn do vi phạm");
+        assertThat(result.get(1).lastMessagePreview()).isEqualTo("Xin chào mọi người nhé");
+        assertThat(result.get(1).lastMessageSenderName()).isEqualTo("Tâm Bé");
+        assertThat(result.get(2).lastMessagePreview()).isEqualTo("Đang kiểm duyệt một ảnh...");
+    }
+
+    @Test
+    void listRoomDtos_sortsByLastMessageAtDescFallingBackToCreatedAtAndSafeMediaPreview() {
+        ChatRoomEntity emptyNew = ChatRoomEntity.builder()
+                .id(directId).roomType(RoomType.DIRECT)
+                .createdAt(Instant.parse("2026-12-26T10:00:00Z")).build();
+        ChatRoomEntity withSafeImg = ChatRoomEntity.builder()
+                .id(groupId).roomType(RoomType.GROUP).name("A")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX))
+                .thenReturn(List.of(member(directId, haiId, MemberRole.MEMBER), member(groupId, haiId, MemberRole.OWNER)));
+        when(chatRoomRepository.findAllById(any())).thenReturn(List.of(emptyNew, withSafeImg));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(List.of(
+                member(directId, haiId, MemberRole.MEMBER),
+                member(directId, tamId, MemberRole.MEMBER),
+                member(groupId, haiId, MemberRole.OWNER)
+        ));
+        when(userRepository.findAllById(any())).thenReturn(List.of(user(tamId, "tam", "Nguyễn Hoài Tâm")));
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of(
+                ChatMessageDocument.builder()
+                        .id("m4").roomId(groupId.toString()).senderId(tamId.toString())
+                        .messageType(MessageType.IMAGE).moderationStatus(ModerationStatus.SAFE)
+                        .createdAt(Instant.parse("2026-12-26T12:00:00Z")).build()
+        ));
+
+        List<ChatRoomDto> result = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(result).extracting(ChatRoomDto::id).containsExactly(groupId, directId);
+        assertThat(result.get(0).lastMessagePreview()).isEqualTo("Đã gửi một ảnh");
+        assertThat(result.get(1).lastMessagePreview()).isNull();
+        assertThat(result.get(1).lastMessageAt()).isNull();
+    }
+
+    @Test
+    void receiptHelpers_respectRequestAndRestrictedPrivacy() {
+        RoomMemberEntity inboxMember = member(directId, haiId, MemberRole.MEMBER);
+        inboxMember.setFolderStatus(FolderStatus.INBOX);
+        RoomMemberEntity requestMember = member(directId, haiId, MemberRole.MEMBER);
+        requestMember.setFolderStatus(FolderStatus.REQUEST);
+        RoomMemberEntity restrictedMember = member(directId, haiId, MemberRole.MEMBER);
+        restrictedMember.setFolderStatus(FolderStatus.RESTRICTED);
+
+        when(roomMemberRepository.save(any(RoomMemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(inboxMember));
+        assertThat(service.canBroadcastTyping(directId, haiId)).isTrue();
+        var delivered = service.markDelivered(directId, haiId);
+        assertThat(delivered).isPresent();
+        assertThat(delivered.get().getLastDeliveredAt()).isNotNull();
+        assertThat(delivered.get().getLastReadAt()).isNull();
+        var read = service.markRead(directId, haiId);
+        assertThat(read).isPresent();
+        assertThat(read.get().getLastReadAt()).isNotNull();
+
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(requestMember));
+        assertThat(service.canBroadcastTyping(directId, haiId)).isFalse();
+        assertThat(service.markDelivered(directId, haiId)).isEmpty();
+        assertThat(service.markRead(directId, haiId)).isEmpty();
+
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(restrictedMember));
+        assertThat(service.canBroadcastTyping(directId, haiId)).isFalse();
+        assertThat(service.markDelivered(directId, haiId)).isEmpty();
+        assertThat(service.markRead(directId, haiId)).isEmpty();
+    }
+
+    @Test
+    void listRoomDtos_computesPeerMaxDeliveredAndReadExcludingViewer() {
+        Instant haiRead = Instant.parse("2026-12-26T16:50:00Z");
+        Instant tamDel = Instant.parse("2026-12-26T16:20:00Z");
+        Instant tamRead = Instant.parse("2026-12-26T16:15:00Z");
+        Instant linhDel = Instant.parse("2026-12-26T16:10:00Z");
+
+        RoomMemberEntity mHai = member(groupId, haiId, MemberRole.OWNER);
+        mHai.setLastDeliveredAt(haiRead);
+        mHai.setLastReadAt(haiRead);
+        RoomMemberEntity mTam = member(groupId, tamId, MemberRole.MEMBER);
+        mTam.setLastDeliveredAt(tamDel);
+        mTam.setLastReadAt(tamRead);
+        RoomMemberEntity mLinh = member(groupId, linhId, MemberRole.MEMBER);
+        mLinh.setLastDeliveredAt(linhDel);
+
+        ChatRoomEntity group = ChatRoomEntity.builder()
+                .id(groupId).roomType(RoomType.GROUP).name("G")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX)).thenReturn(List.of(mHai));
+        when(chatRoomRepository.findAllById(any())).thenReturn(List.of(group));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(List.of(mHai, mTam, mLinh));
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of());
+
+        List<ChatRoomDto> result = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().peerMaxDeliveredAt()).isEqualTo(tamDel);
+        assertThat(result.getFirst().peerMaxReadAt()).isEqualTo(tamRead);
     }
 
     private static RoomMemberEntity member(UUID roomId, UUID userId, MemberRole role) {

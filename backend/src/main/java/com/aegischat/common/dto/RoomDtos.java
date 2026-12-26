@@ -3,6 +3,8 @@ package com.aegischat.common.dto;
 import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.FriendshipStatus;
 import com.aegischat.common.enums.MemberRole;
+import com.aegischat.common.enums.MessageType;
+import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.enums.TrustLogStatus;
 import com.aegischat.common.enums.TrustReasonType;
@@ -24,7 +26,15 @@ public final class RoomDtos {
             String themeColor,
             UUID createdBy,
             Instant createdAt,
-            UUID peerUserId
+            UUID peerUserId,
+            String lastMessagePreview,
+            Instant lastMessageAt,
+            UUID lastMessageSenderId,
+            String lastMessageSenderName,
+            MessageType lastMessageType,
+            ModerationStatus lastMessageStatus,
+            Instant peerMaxDeliveredAt,
+            Instant peerMaxReadAt
     ) {}
 
     public record RoomMemberDto(
@@ -45,7 +55,9 @@ public final class RoomDtos {
             String nickname,
             String avatarObjectKey,
             MemberRole memberRole,
-            Instant joinedAt
+            Instant joinedAt,
+            Instant lastDeliveredAt,
+            Instant lastReadAt
     ) {}
 
     public record FriendshipDto(
