@@ -84,12 +84,32 @@ const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 60;
 
 function initials(name?: string | null): string {
-  const clean = (name || "AC").trim();
-  const parts = clean.split(/\s+/);
+  const clean = (name || "AC").replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
     return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
   }
-  return clean.slice(0, 2).toUpperCase();
+  return (clean || "AC").slice(0, 2).toUpperCase();
+}
+
+const AVATAR_TONE_COUNT = 8;
+
+function getAvatarToneIndex(seed?: string | null): number {
+  const key = (seed || "aegis").trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % AVATAR_TONE_COUNT;
+}
+
+function avatarToneClass(seed?: string | null): string {
+  return `av-tone-${getAvatarToneIndex(seed)}`;
+}
+
+function senderToneClass(seed?: string | null): string {
+  return `sn-tone-${getAvatarToneIndex(seed)}`;
 }
 
 function formatTimeShort(iso?: string | null): string {
@@ -865,18 +885,26 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   const renderGroupAvatar = (size: number, fontSize: number, withDot = false) => {
     const members = roomMembersList.slice(0, 4);
-    const cells = [
-      initials(user.displayName),
-      initials(members[1]?.displayName || "MT"),
-      initials(members[2]?.displayName || "HN"),
-      roomMembersList.length >= 5 ? `${roomMembersList.length}` : initials(members[3]?.displayName || "AC")
-    ];
+    const cell0 = { label: initials(user.displayName), cls: avatarToneClass(user.id) };
+    const cell1 = {
+      label: initials(members[1]?.displayName || "MT"),
+      cls: avatarToneClass(members[1]?.id || "mt")
+    };
+    const cell2 = {
+      label: initials(members[2]?.displayName || "HN"),
+      cls: avatarToneClass(members[2]?.id || "hn")
+    };
+    const hasOverflow = roomMembersList.length >= 5;
+    const cell3 = {
+      label: hasOverflow ? `${roomMembersList.length}` : initials(members[3]?.displayName || "AC"),
+      cls: hasOverflow ? "ga-count" : avatarToneClass(members[3]?.id || "ac")
+    };
     return (
       <div className="group-avatar" style={{ width: size, height: size, fontSize }}>
-        <span className="ga-cell">{cells[0]}</span>
-        <span className="ga-cell av-teal">{cells[1]}</span>
-        <span className="ga-cell av-indigo">{cells[2]}</span>
-        <span className={`ga-cell ${roomMembersList.length >= 5 ? "ga-count" : "av-amber"}`}>{cells[3]}</span>
+        <span className={`ga-cell ${cell0.cls}`}>{cell0.label}</span>
+        <span className={`ga-cell ${cell1.cls}`}>{cell1.label}</span>
+        <span className={`ga-cell ${cell2.cls}`}>{cell2.label}</span>
+        <span className={`ga-cell ${cell3.cls}`}>{cell3.label}</span>
         {withDot && <span className="online-dot" />}
       </div>
     );
@@ -987,7 +1015,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     {r.roomType === "GROUP" ? (
                       renderGroupAvatar(44, 8.5, true)
                     ) : (
-                      <div className="aegis-avatar av-teal" style={{ width: 44, height: 44 }}>
+                      <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 44, height: 44 }}>
                         {initials(title)}
                         <span className="online-dot" />
                       </div>
@@ -1095,7 +1123,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <div key={req.id} className="drawer-friend-card req-card">
                         <div className="req-card-top">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="aegis-avatar">{initials(name)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(req.requesterId)}`}>{initials(name)}</div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{name}</div>
                               <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1141,7 +1169,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     return (
                       <div key={f.id} className="drawer-friend-card">
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <div className="aegis-avatar av-teal">
+                          <div className={`aegis-avatar ${avatarToneClass(peerId)}`}>
                             {initials(name)}
                             <span className="online-dot" />
                           </div>
@@ -1182,7 +1210,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       return (
                         <div key={u.id} className="drawer-friend-card">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="aegis-avatar av-indigo">{initials(u.displayName)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(u.id)}`}>{initials(u.displayName)}</div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{u.displayName}</div>
                               <div className="mono text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1214,7 +1242,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       return (
                         <div key={req.id} className="drawer-friend-card">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="aegis-avatar av-slate">{initials(name)}</div>
+                            <div className={`aegis-avatar ${avatarToneClass(req.addresseeId)}`}>{initials(name)}</div>
                             <div className="min-w-0">
                               <div className="font-semibold text-[13px] truncate">{name}</div>
                               <div className="text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
@@ -1270,7 +1298,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             ) : (
               folderRooms.map((r) => (
                 <div key={r.id} className="chat-item" onClick={() => handleSelectRoom(r, folderType)}>
-                  <div className="aegis-avatar av-amber">{initials(r.name || "DM")}</div>
+                  <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`}>{initials(r.name || "DM")}</div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn 1-1"}</span>
@@ -1325,7 +1353,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
             <div className="pane-scroll no-fab px-3">
               <div className="settings-hero">
-                <div className="aegis-avatar" style={{ width: 76, height: 76, fontSize: 24 }}>
+                <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 76, height: 76, fontSize: 24 }}>
                   {initials(user.displayName)}
                   <span className="online-dot" />
                 </div>
@@ -1420,7 +1448,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             <div className="pane-scroll no-fab p-3">
               <div className="drawer-card">
                 <div className="flex items-center gap-3 mb-3">
-                  <div className="aegis-avatar" style={{ width: 54, height: 54, fontSize: 18 }}>
+                  <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 54, height: 54, fontSize: 18 }}>
                     {initials(user.displayName)}
                     <span className="online-dot" />
                   </div>
@@ -1796,7 +1824,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 restrictedRooms.map((r) => (
                   <div key={r.id} className="drawer-friend-card">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="aegis-avatar av-slate" style={{ width: 36, height: 36, fontSize: 12 }}>
+                      <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
                         {initials(r.name || "U")}
                       </div>
                       <div className="font-semibold text-[13px] truncate">{r.name || "Người dùng"}</div>
@@ -1834,7 +1862,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 blockedUsers.map((u) => (
                   <div key={u.id} className="drawer-friend-card">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="aegis-avatar av-slate" style={{ width: 36, height: 36, fontSize: 12 }}>
+                      <div className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
                         {initials(u.displayName)}
                       </div>
                       <div className="min-w-0">
@@ -1947,7 +1975,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 {isGroupRoom ? (
                   renderGroupAvatar(38, 7.5, true)
                 ) : (
-                  <div className="aegis-avatar av-teal" style={{ width: 38, height: 38 }}>
+                  <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 38, height: 38 }}>
                     {initials(roomDisplayName)}
                     <span className="online-dot" />
                   </div>
@@ -2063,7 +2091,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       onClick={() => toggleRecipient(u)}
                     >
                       <span className="flex items-center gap-2.5">
-                        <span className="aegis-avatar av-teal" style={{ width: 36, height: 36 }}>
+                        <span className={`aegis-avatar ${avatarToneClass(u.id)}`} style={{ width: 36, height: 36 }}>
                           {initials(u.displayName)}
                         </span>
                         <span>
@@ -2093,7 +2121,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   {isGroupRoom ? (
                     renderGroupAvatar(56, 10.5, false)
                   ) : (
-                    <div className="aegis-avatar av-teal" style={{ width: 52, height: 52, fontSize: 17 }}>
+                    <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 52, height: 52, fontSize: 17 }}>
                       {initials(roomDisplayName)}
                     </div>
                   )}
@@ -2119,9 +2147,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <div key={m.id} className="flex flex-col gap-2">
                     {showTimeDivider && <div className="time-divider">{formatTimeShort(m.createdAt)}</div>}
                     <div className={`msg-group msg-pop ${mine ? "me" : "them"}`}>
-                      {!mine && <div className="msg-avatar">{initials(senderName)}</div>}
+                      {!mine && <div className={`msg-avatar ${avatarToneClass(m.senderId)}`}>{initials(senderName)}</div>}
                       <div className="msg-stack">
-                        {!mine && isGroupRoom && <span className="sender-name">{senderName}</span>}
+                        {!mine && isGroupRoom && <span className={`sender-name ${senderToneClass(m.senderId)}`}>{senderName}</span>}
                         {m.messageType === "IMAGE" || m.messageType === "VIDEO" ? (
                           isRequestRoom ? (
                             <div className="minor-locked-box">
@@ -2365,7 +2393,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             {isGroupRoom ? (
               renderGroupAvatar(74, 14, false)
             ) : (
-              <div className="aegis-avatar av-teal" style={{ width: 74, height: 74, fontSize: 22 }}>
+              <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 74, height: 74, fontSize: 22 }}>
                 {initials(roomDisplayName)}
                 <span className="online-dot" />
               </div>
@@ -2467,12 +2495,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
           )}
 
-          <div className={`pill-tabs ${isGroupRoom ? "cols-4" : "cols-3"}`}>
-            <span className="pill-indicator" style={{ transform: `translateX(${rightTabIdx * 100}%)` }} />
+          <div className="tg-tabs right-tabs">
             {isGroupRoom && (
               <button
                 type="button"
-                className={`pill-tab ${rightTabIdx === 0 ? "active" : ""}`}
+                className={`tg-tab ${rightTabIdx === 0 ? "active" : ""}`}
                 onClick={() => setRightTabIdx(0)}
               >
                 Thành viên
@@ -2480,21 +2507,21 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             )}
             <button
               type="button"
-              className={`pill-tab ${rightTabIdx === (isGroupRoom ? 1 : 0) ? "active" : ""}`}
+              className={`tg-tab ${rightTabIdx === (isGroupRoom ? 1 : 0) ? "active" : ""}`}
               onClick={() => setRightTabIdx(isGroupRoom ? 1 : 0)}
             >
               Phương tiện
             </button>
             <button
               type="button"
-              className={`pill-tab ${rightTabIdx === (isGroupRoom ? 2 : 1) ? "active" : ""}`}
+              className={`tg-tab ${rightTabIdx === (isGroupRoom ? 2 : 1) ? "active" : ""}`}
               onClick={() => setRightTabIdx(isGroupRoom ? 2 : 1)}
             >
               Tệp
             </button>
             <button
               type="button"
-              className={`pill-tab ${rightTabIdx === (isGroupRoom ? 3 : 2) ? "active" : ""}`}
+              className={`tg-tab ${rightTabIdx === (isGroupRoom ? 3 : 2) ? "active" : ""}`}
               onClick={() => setRightTabIdx(isGroupRoom ? 3 : 2)}
             >
               Liên kết
@@ -2511,7 +2538,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     return (
                       <div key={mb.id} className="member-row">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="aegis-avatar av-teal" style={{ width: 36, height: 36, fontSize: 12 }}>
+                          <div className={`aegis-avatar ${avatarToneClass(mb.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
                             {initials(mb.displayName)}
                             <span className="online-dot" />
                           </div>
@@ -2727,7 +2754,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           onClick={() => openLeftPane("settings")}
           className="flex items-center gap-2.5 p-2.5 border-b mb-1 cursor-pointer rounded-lg hover:bg-[var(--surface)]"
         >
-          <div className="aegis-avatar" style={{ width: 38, height: 38 }}>
+          <div className={`aegis-avatar ${avatarToneClass(user.id)}`} style={{ width: 38, height: 38 }}>
             {initials(user.displayName)}
             <span className="online-dot" />
           </div>
