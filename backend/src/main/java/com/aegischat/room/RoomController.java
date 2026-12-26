@@ -33,6 +33,8 @@ public class RoomController {
 
     public record AddMembersRequest(List<UUID> memberIds) {}
 
+    public record TransferOwnerRequest(UUID newOwnerId) {}
+
     /** Liệt kê phòng chat theo thư mục ({@code INBOX}, {@code REQUEST}, {@code ARCHIVED}, {@code RESTRICTED}). */
     @GetMapping
     public ResponseEntity<List<ChatRoomDto>> listRooms(
@@ -79,6 +81,36 @@ public class RoomController {
             @RequestBody AddMembersRequest req
     ) {
         return ResponseEntity.ok(roomService.addGroupMembers(roomId, claims.userId(), req.memberIds()));
+    }
+
+    /** Mời thành viên ra khỏi phòng nhóm (chỉ Trưởng phòng OWNER). */
+    @DeleteMapping("/{roomId}/members/{targetUserId}")
+    public ResponseEntity<List<RoomMemberProfileDto>> removeMember(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @PathVariable UUID targetUserId
+    ) {
+        return ResponseEntity.ok(roomService.removeGroupMember(roomId, claims.userId(), targetUserId));
+    }
+
+    /** Chuyển quyền Trưởng phòng cho một thành viên khác trong nhóm. */
+    @PostMapping("/{roomId}/transfer-owner")
+    public ResponseEntity<List<RoomMemberProfileDto>> transferOwner(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @RequestBody TransferOwnerRequest req
+    ) {
+        return ResponseEntity.ok(roomService.transferGroupOwner(roomId, claims.userId(), req.newOwnerId()));
+    }
+
+    /** Rời phòng nhóm thật (tự động chuyển quyền nếu Trưởng phòng rời đi). */
+    @PostMapping("/{roomId}/leave")
+    public ResponseEntity<Void> leaveGroup(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        roomService.leaveGroup(roomId, claims.userId());
+        return ResponseEntity.noContent().build();
     }
 
     /** Cập nhật thư mục cá nhân hoặc trạng thái tắt thông báo của thành viên trong phòng. */

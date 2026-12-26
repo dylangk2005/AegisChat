@@ -137,6 +137,83 @@ class RoomMembersServiceTest {
         verify(roomMemberRepository).save(any(RoomMemberEntity.class));
     }
 
+    @Test
+    void removeGroupMember_enforcesOwnerAndBlocksSelfKick() {
+        RoomMemberEntity memberTam = member(groupId, tamId, MemberRole.MEMBER);
+        RoomMemberEntity ownerHai = member(groupId, haiId, MemberRole.OWNER);
+        when(chatRoomRepository.findById(groupId))
+                .thenReturn(Optional.of(ChatRoomEntity.builder().id(groupId).roomType(RoomType.GROUP).build()));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, tamId)).thenReturn(Optional.of(memberTam));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId)).thenReturn(Optional.of(ownerHai));
+
+        // Member cannot kick
+        assertThatThrownBy(() -> service.removeGroupMember(groupId, tamId, haiId))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        // Owner cannot kick self
+        assertThatThrownBy(() -> service.removeGroupMember(groupId, haiId, haiId))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // Owner kicks member cleanly
+        when(roomMemberRepository.findByRoomId(groupId)).thenReturn(List.of(ownerHai));
+        when(userRepository.findAllById(any())).thenReturn(List.of(user(haiId, "hai", "Phạm Đình Hải")));
+        service.removeGroupMember(groupId, haiId, tamId);
+        verify(roomMemberRepository).delete(memberTam);
+    }
+
+    @Test
+    void transferGroupOwner_enforcesOwnerAndSwapsRoles() {
+        RoomMemberEntity memberTam = member(groupId, tamId, MemberRole.MEMBER);
+        RoomMemberEntity ownerHai = member(groupId, haiId, MemberRole.OWNER);
+        when(chatRoomRepository.findById(groupId))
+                .thenReturn(Optional.of(ChatRoomEntity.builder().id(groupId).roomType(RoomType.GROUP).build()));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, tamId)).thenReturn(Optional.of(memberTam));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId)).thenReturn(Optional.of(ownerHai));
+
+        assertThatThrownBy(() -> service.transferGroupOwner(groupId, tamId, haiId))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        when(roomMemberRepository.findByRoomId(groupId)).thenReturn(List.of(ownerHai, memberTam));
+        when(userRepository.findAllById(any())).thenReturn(List.of(
+                user(haiId, "hai", "Phạm Đình Hải"),
+                user(tamId, "tam", "Nguyễn Hoài Tâm")
+        ));
+        List<RoomMemberProfileDto> updated = service.transferGroupOwner(groupId, haiId, tamId);
+        assertThat(ownerHai.getMemberRole()).isEqualTo(MemberRole.MEMBER);
+        assertThat(memberTam.getMemberRole()).isEqualTo(MemberRole.OWNER);
+        assertThat(updated.getFirst().username()).isEqualTo("tam");
+    }
+
+    @Test
+    void leaveGroup_ownerLeavingPromotesEarliestJoinedMember() {
+        RoomMemberEntity ownerHai = RoomMemberEntity.builder()
+                .roomId(groupId).userId(haiId).memberRole(MemberRole.OWNER)
+                .joinedAt(Instant.parse("2026-12-01T00:00:00Z")).build();
+        RoomMemberEntity earlyTam = RoomMemberEntity.builder()
+                .roomId(groupId).userId(tamId).memberRole(MemberRole.MEMBER)
+                .joinedAt(Instant.parse("2026-12-02T00:00:00Z")).build();
+        RoomMemberEntity lateLinh = RoomMemberEntity.builder()
+                .roomId(groupId).userId(linhId).memberRole(MemberRole.MEMBER)
+                .joinedAt(Instant.parse("2026-12-05T00:00:00Z")).build();
+
+        when(chatRoomRepository.findById(groupId))
+                .thenReturn(Optional.of(ChatRoomEntity.builder().id(groupId).roomType(RoomType.GROUP).build()));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId)).thenReturn(Optional.of(ownerHai));
+        when(roomMemberRepository.findByRoomId(groupId)).thenReturn(List.of(ownerHai, lateLinh, earlyTam));
+
+        service.leaveGroup(groupId, haiId);
+        verify(roomMemberRepository).delete(ownerHai);
+        assertThat(earlyTam.getMemberRole()).isEqualTo(MemberRole.OWNER);
+        assertThat(lateLinh.getMemberRole()).isEqualTo(MemberRole.MEMBER);
+        verify(roomMemberRepository).save(earlyTam);
+    }
+
     private static RoomMemberEntity member(UUID roomId, UUID userId, MemberRole role) {
         return RoomMemberEntity.builder()
                 .roomId(roomId)

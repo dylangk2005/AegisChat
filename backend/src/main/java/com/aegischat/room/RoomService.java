@@ -298,6 +298,76 @@ public class RoomService {
         return listRoomMembers(roomId, actorId);
     }
 
+    /** Mời thành viên ra khỏi phòng nhóm (chỉ Trưởng phòng OWNER, không tự xóa chính mình). */
+    @Transactional
+    public List<RoomMemberProfileDto> removeGroupMember(UUID roomId, UUID actorId, UUID targetUserId) {
+        RoomMemberEntity actor = assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+        }
+        if (actor.getMemberRole() != MemberRole.OWNER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Trưởng phòng mới có quyền mời thành viên ra khỏi nhóm.");
+        }
+        if (targetUserId == null || actorId.equals(targetUserId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Bạn không thể tự xóa chính mình; hãy dùng chức năng Rời nhóm.");
+        }
+        RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, targetUserId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong nhóm."));
+        roomMemberRepository.delete(target);
+        return listRoomMembers(roomId, actorId);
+    }
+
+    /** Chuyển quyền Trưởng phòng cho một thành viên khác trong nhóm. */
+    @Transactional
+    public List<RoomMemberProfileDto> transferGroupOwner(UUID roomId, UUID actorId, UUID newOwnerId) {
+        RoomMemberEntity actor = assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+        }
+        if (actor.getMemberRole() != MemberRole.OWNER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Trưởng phòng mới có thể chuyển quyền.");
+        }
+        if (newOwnerId == null || actorId.equals(newOwnerId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn một thành viên khác để chuyển quyền.");
+        }
+        RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, newOwnerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong nhóm."));
+
+        actor.setMemberRole(MemberRole.MEMBER);
+        target.setMemberRole(MemberRole.OWNER);
+        roomMemberRepository.save(actor);
+        roomMemberRepository.save(target);
+        return listRoomMembers(roomId, actorId);
+    }
+
+    /** Rời phòng nhóm thật; nếu Trưởng phòng rời đi thì tự động chuyển quyền cho thành viên vào nhóm sớm nhất. */
+    @Transactional
+    public void leaveGroup(UUID roomId, UUID actorId) {
+        RoomMemberEntity actor = assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+        }
+
+        List<RoomMemberEntity> members = roomMemberRepository.findByRoomId(roomId);
+        roomMemberRepository.delete(actor);
+
+        if (actor.getMemberRole() == MemberRole.OWNER) {
+            members.stream()
+                    .filter(m -> !m.getUserId().equals(actorId))
+                    .min(Comparator.comparing(RoomMemberEntity::getJoinedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .ifPresent(nextOwner -> {
+                        nextOwner.setMemberRole(MemberRole.OWNER);
+                        roomMemberRepository.save(nextOwner);
+                    });
+        }
+    }
+
     @Transactional
     public RoomMemberEntity updateMemberState(UUID roomId, UUID userId, FolderStatus folderStatus, Boolean isMuted) {
         RoomMemberEntity member = assertRoomMember(roomId, userId);
