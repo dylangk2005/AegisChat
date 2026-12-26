@@ -124,8 +124,10 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
       - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
       - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./infra/rabbitmq/start-rabbitmq.sh:/usr/local/bin/start-rabbitmq.sh:ro
+    entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /usr/local/bin/start-rabbitmq.sh > /tmp/start-rabbitmq.sh && exec sh /tmp/start-rabbitmq.sh"]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping && rabbitmqctl list_queues -q name | grep -qx moderation.image.queue"]
       interval: 5s
       timeout: 5s
       retries: 15
