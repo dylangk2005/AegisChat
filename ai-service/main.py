@@ -9,9 +9,10 @@ Nhiệm vụ chính:
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 
 from core.config import Settings, get_settings
 from core.minio_client import MinioStorageClient
@@ -19,11 +20,21 @@ from core.rabbitmq_client import ModerationRabbitMQWorker
 from core.redis_sha256_cache import RedisSha256Cache
 from retrain.head_retrainer import HeadRetrainer, InsufficientSamplesError, RetrainConflictError
 from retrain.model_registry_loader import ModelRegistryLoader
-from schemas import HealthResponse, ReloadRequest, ReloadResponse, RetrainRequest, RetrainResponse
+from schemas import (
+    GlobalConfigPayload,
+    HealthResponse,
+    ReloadRequest,
+    ReloadResponse,
+    RetrainRequest,
+    RetrainResponse,
+    SyncImageModerationResponse,
+)
 from video.ffmpeg_extractor import JobScratchManager
 from video.video_plugin import VideoModerationPlugin
 from vision.image_plugin import ImageModerationPlugin
 from vision.onnx_classifier import get_vision_classifier
+from vision.preprocess import decode_to_rgb_array
+from xai.dynamic_threshold import evaluate_dynamic_decision
 from xai.gradcam_engine import GradCamEngine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -149,4 +160,45 @@ def internal_reload(request: ReloadRequest) -> ReloadResponse:
         version_tag=request.versionTag,
         onnx_object_key=request.onnxObjectKey,
         pth_object_key=request.pthObjectKey,
+    )
+
+
+_MAX_SYNC_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+@app.post(
+    "/internal/v1/moderate/image",
+    response_model=SyncImageModerationResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def internal_moderate_image(request: Request) -> SyncImageModerationResponse:
+    """Synchronously moderate raw image bytes (e.g., user avatars) before persistence."""
+    t0 = time.perf_counter()
+    image_bytes = await request.body()
+    if not image_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Image body must not be empty.")
+    if len(image_bytes) > _MAX_SYNC_IMAGE_BYTES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Image exceeds 5 MB limit.")
+
+    try:
+        decode_to_rgb_array(image_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid image data: {exc}") from exc
+
+    c = get_container()
+    probs = c.classifier.predict_probs(image_bytes)
+    decision = evaluate_dynamic_decision(
+        probs=probs,
+        sender_trust_score=100,
+        config=GlobalConfigPayload(),
+    )
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    return SyncImageModerationResponse(
+        action=decision.action,
+        predictedClass=decision.predicted_class,
+        dominantViolationClass=decision.dominant_violation_class,
+        violationScore=decision.violation_score,
+        probs=probs,
+        modelVersion=c.registry_loader.active_version,
+        latencyMs=latency_ms,
     )
