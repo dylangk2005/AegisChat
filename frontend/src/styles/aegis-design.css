@@ -951,7 +951,7 @@ body[data-mode="dark"] .verdict-gate { background: rgba(15, 23, 42, 0.78); }
 }
 .inline-notice { margin-bottom: 10px; }
 .zone-notice { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16); backdrop-filter: blur(8px); }
-[data-theme="dark"] .zone-notice { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48); }
+body[data-mode="dark"] .zone-notice { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48); }
 
 .notice-icon { flex-shrink: 0; margin-top: 1px; }
 .notice-text { flex: 1; min-width: 0; word-break: break-word; }
@@ -979,10 +979,10 @@ body[data-mode="dark"] .verdict-gate { background: rgba(15, 23, 42, 0.78); }
 .notice-info    { background: #EFF6FF; border-color: #60A5FA; color: #1E40AF; }
 
 /* Dark Mode — elevated tinted surfaces that pop clearly against #0B1120 */
-[data-theme="dark"] .notice-success { background: #0F2E24; border-color: #10B981; color: #A7F3D0; }
-[data-theme="dark"] .notice-error   { background: #331419; border-color: #EF4444; color: #FECACA; }
-[data-theme="dark"] .notice-warning { background: #33240F; border-color: #F59E0B; color: #FDE68A; }
-[data-theme="dark"] .notice-info    { background: #132544; border-color: #3B82F6; color: #BFDBFE; }
+body[data-mode="dark"] .notice-success { background: #0F2E24; border-color: #10B981; color: #A7F3D0; }
+body[data-mode="dark"] .notice-error   { background: #331419; border-color: #EF4444; color: #FECACA; }
+body[data-mode="dark"] .notice-warning { background: #33240F; border-color: #F59E0B; color: #FDE68A; }
+body[data-mode="dark"] .notice-info    { background: #132544; border-color: #3B82F6; color: #BFDBFE; }
 
 /* Member row quick menu & compact confirm modal */
 .member-row-clickable {
@@ -999,7 +999,7 @@ body[data-mode="dark"] .verdict-gate { background: rgba(15, 23, 42, 0.78); }
   background: var(--island-bg); border: 1px solid var(--island-border);
   border-radius: 14px; padding: 5px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
 }
-[data-theme="dark"] .member-menu-pop {
+body[data-mode="dark"] .member-menu-pop {
   background: #172033; border-color: rgba(148, 163, 184, 0.24);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
 }
@@ -1022,7 +1022,7 @@ body[data-mode="dark"] .verdict-gate { background: rgba(15, 23, 42, 0.78); }
   background: var(--island-bg); border: 1px solid var(--island-border);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
-[data-theme="dark"] .confirm-card {
+body[data-mode="dark"] .confirm-card {
   background: #161F33; border-color: rgba(148, 163, 184, 0.22);
 }
 

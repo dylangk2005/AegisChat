@@ -71,6 +71,7 @@ export interface RoomMemberProfile {
   userId: string;
   username: string;
   displayName: string;
+  nickname?: string | null;
   avatarObjectKey?: string | null;
   memberRole: "OWNER" | "MEMBER";
   joinedAt?: string | null;

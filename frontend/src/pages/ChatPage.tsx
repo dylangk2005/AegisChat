@@ -51,7 +51,7 @@ import {
   X,
   XCircle
 } from "lucide-react";
-import { apiClient, apiStorage, getUserAvatarUrl } from "@/services/apiClient";
+import { apiClient, apiStorage, getRoomAvatarUrl, getUserAvatarUrl } from "@/services/apiClient";
 import { stompService } from "@/services/stompClient";
 import type { ChatRoom, FolderStatus, FriendshipItem, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
@@ -89,12 +89,62 @@ interface StagedAttachment {
 }
 
 const THEME_PRESETS = [
-  { color: "#2563EB", accent: "#2563EB", label: "Aegis Sapphire", dark: false },
-  { color: "#0D9488", accent: "#0D9488", label: "Teal Shield", dark: false },
-  { color: "#4F46E5", accent: "#4F46E5", label: "Indigo Sky", dark: false },
-  { color: "#15803D", accent: "#15803D", label: "Forest Mint", dark: false },
-  { color: "#334155", accent: "#3B82F6", label: "Midnight Slate", dark: true }
+  {
+    color: "#2563EB",
+    accent: "#2563EB",
+    label: "Aegis Sapphire",
+    dark: false,
+    lightBg: "linear-gradient(155deg, #DCE8F8 0%, #CEE0F7 100%)",
+    darkBg: "linear-gradient(155deg, #090F1D 0%, #0E1729 100%)",
+    patternStrokeLight: "#2563EB",
+    patternStrokeDark: "#93C5FD"
+  },
+  {
+    color: "#0D9488",
+    accent: "#0D9488",
+    label: "Teal Shield",
+    dark: false,
+    lightBg: "linear-gradient(155deg, #CEF2EB 0%, #B2E6DC 100%)",
+    darkBg: "linear-gradient(155deg, #052224 0%, #0B3A3D 100%)",
+    patternStrokeLight: "#0D9488",
+    patternStrokeDark: "#5EEAD4"
+  },
+  {
+    color: "#4F46E5",
+    accent: "#4F46E5",
+    label: "Indigo Sky",
+    dark: false,
+    lightBg: "linear-gradient(155deg, #DEE1FC 0%, #CBD1F9 100%)",
+    darkBg: "linear-gradient(155deg, #10102C 0%, #1F1F52 100%)",
+    patternStrokeLight: "#4F46E5",
+    patternStrokeDark: "#A5B4FC"
+  },
+  {
+    color: "#15803D",
+    accent: "#15803D",
+    label: "Forest Mint",
+    dark: false,
+    lightBg: "linear-gradient(155deg, #D1F2DC 0%, #B5E6C6 100%)",
+    darkBg: "linear-gradient(155deg, #072214 0%, #103C24 100%)",
+    patternStrokeLight: "#15803D",
+    patternStrokeDark: "#86EFAC"
+  },
+  {
+    color: "#334155",
+    accent: "#475569",
+    label: "Midnight Slate",
+    dark: true,
+    lightBg: "linear-gradient(155deg, #E2E8F0 0%, #CBD5E1 100%)",
+    darkBg: "linear-gradient(155deg, #0B1120 0%, #1E293B 100%)",
+    patternStrokeLight: "#334155",
+    patternStrokeDark: "#CBD5E1"
+  }
 ];
+
+function buildStagePattern(hexColor: string, opacity: number): string {
+  const encoded = encodeURIComponent(hexColor);
+  return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='144' viewBox='0 0 144 144'%3E%3Cg fill='none' stroke='${encoded}' stroke-opacity='${opacity}' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M34 18l12 4.5v9.5c0 8.5-5.2 14.2-12 17-6.8-2.8-12-8.5-12-17v-9.5L34 18z'/%3E%3Cpath d='M96 32h22a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-12l-6 5v-5h-4a5 5 0 0 1-5-5V37a5 5 0 0 1 5-5z'/%3E%3Ccircle cx='34' cy='98' r='10'/%3E%3Cpath d='M30.5 98l2.5 2.5 4.5-5'/%3E%3Crect x='94' y='90' width='20' height='15' rx='3'/%3E%3Cpath d='M99 90v-4a5 5 0 0 1 10 0v4'/%3E%3C/g%3E%3C/svg%3E")`;
+}
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -291,6 +341,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [selectedNewMembers, setSelectedNewMembers] = useState<string[]>([]);
   const [addingMembers, setAddingMembers] = useState(false);
   const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
+  const [rightUserMenuOpen, setRightUserMenuOpen] = useState(false);
   const [profileMember, setProfileMember] = useState<{
     id: string;
     displayName: string;
@@ -299,11 +350,21 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     isOwner: boolean;
   } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
-    kind: "kick" | "transfer" | "leave" | "unfriend";
+    kind: "kick" | "transfer" | "leave" | "unfriend" | "block";
     targetId?: string;
     targetName: string;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Wave 2: Customize drawer (rename group, AI-moderated group avatar, nicknames, theme)
+  const [renameRoomOpen, setRenameRoomOpen] = useState(false);
+  const [renameRoomInput, setRenameRoomInput] = useState("");
+  const [savingRoomName, setSavingRoomName] = useState(false);
+  const [uploadingRoomAvatar, setUploadingRoomAvatar] = useState(false);
+  const [nicknamesOpen, setNicknamesOpen] = useState(false);
+  const [nicknameDrafts, setNicknameDrafts] = useState<Record<string, string>>({});
+  const [savingNicknameId, setSavingNicknameId] = useState<string | null>(null);
+  const roomAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [blockStrangers, setBlockStrangers] = useState(!user.allowStrangerMessages);
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [notifSound, setNotifSound] = useState(true);
@@ -428,9 +489,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   }, [user.displayName, user.allowStrangerMessages]);
 
   useEffect(() => {
-    const preset = THEME_PRESETS.find((p) => p.color === roomTheme);
-    document.documentElement.style.setProperty("--room-theme", preset?.accent || roomTheme);
-  }, [roomTheme]);
+    const preset = THEME_PRESETS.find((p) => p.color === roomTheme) || THEME_PRESETS[0];
+    const bodyStyle = document.body.style;
+    bodyStyle.setProperty("--room-theme", preset.accent || roomTheme);
+    bodyStyle.setProperty("--stage-bg", darkMode ? preset.darkBg : preset.lightBg);
+    bodyStyle.setProperty(
+      "--stage-pattern",
+      buildStagePattern(darkMode ? preset.patternStrokeDark : preset.patternStrokeLight, darkMode ? 0.11 : 0.12)
+    );
+    return () => {
+      bodyStyle.removeProperty("--room-theme");
+      bodyStyle.removeProperty("--stage-bg");
+      bodyStyle.removeProperty("--stage-pattern");
+    };
+  }, [roomTheme, darkMode]);
 
   // Responsive layout sync matching design-preview.html
   useEffect(() => {
@@ -530,32 +602,39 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setRightTabIdx(0);
     setRightAddMemberOpen(false);
     setRightCustomizeOpen(false);
+    setRenameRoomOpen(false);
+    setNicknamesOpen(false);
     setOpenMemberMenuId(null);
+    setRightUserMenuOpen(false);
     setProfileMember(null);
     setAddMemberFilter("");
     setSelectedNewMembers([]);
     setInChatSearchOpen(false);
     setInChatSearchQuery("");
-    void refreshMessages(selectedRoom.id).catch(() => undefined);
-    if (selectedRoom.roomType === "GROUP") {
-      void apiClient
-        .listRoomMembers(selectedRoom.id)
-        .then((members) => {
-          setRoomMembers(members);
-          mergeDirectory(
-            members.map((m) => ({
-              id: m.userId,
-              username: m.username,
-              displayName: m.displayName,
-              avatarObjectKey: m.avatarObjectKey,
-              accountType: userDirectory[m.userId]?.accountType || "ADULT"
-            }))
-          );
-        })
-        .catch(() => setRoomMembers([]));
-    } else {
-      setRoomMembers([]);
+    if (selectedRoom.themeColor) {
+      setRoomTheme(selectedRoom.themeColor);
     }
+    void refreshMessages(selectedRoom.id).catch(() => undefined);
+    void apiClient
+      .listRoomMembers(selectedRoom.id)
+      .then((members) => {
+        setRoomMembers(members);
+        const drafts: Record<string, string> = {};
+        members.forEach((m) => {
+          drafts[m.userId] = m.nickname || "";
+        });
+        setNicknameDrafts(drafts);
+        mergeDirectory(
+          members.map((m) => ({
+            id: m.userId,
+            username: m.username,
+            displayName: m.displayName,
+            avatarObjectKey: m.avatarObjectKey,
+            accountType: userDirectory[m.userId]?.accountType || "ADULT"
+          }))
+        );
+      })
+      .catch(() => setRoomMembers([]));
   }, [selectedRoom]);
 
   useEffect(() => {
@@ -1005,11 +1084,110 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setNewMsgQuery("");
   };
 
-  const handleApplyRoomTheme = (preset: (typeof THEME_PRESETS)[number], zone: NoticeZone = "left") => {
+  const syncUpdatedRoom = (updated: ChatRoom) => {
+    setSelectedRoom((cur) => (cur && cur.id === updated.id ? updated : cur));
+    setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+  };
+
+  const handleApplyRoomTheme = async (preset: (typeof THEME_PRESETS)[number], zone: NoticeZone = "left") => {
     setRoomTheme(preset.color);
-    if (preset.dark && !darkMode) onToggleDark();
-    else if (!preset.dark && preset.color === "#2563EB" && darkMode) onToggleDark();
+    if (selectedRoom) {
+      try {
+        const updated = await apiClient.updateRoom(selectedRoom.id, { themeColor: preset.color });
+        syncUpdatedRoom(updated);
+      } catch {
+        // Non-blocking fallback: UI theme already updated locally
+      }
+    }
     showZoneNotice(zone, `Đã đổi chủ đề sang ${preset.label}`, "success");
+  };
+
+  const handleSaveRoomName = async () => {
+    if (!selectedRoom || savingRoomName) return;
+    const clean = renameRoomInput.trim();
+    if (clean.length < 2 || clean.length > 80) {
+      showZoneNotice("right", "Tên nhóm phải từ 2 đến 80 ký tự.", "error");
+      return;
+    }
+    if (clean.includes("<") || clean.includes(">")) {
+      showZoneNotice("right", "Tên nhóm không được chứa ký tự '<' hoặc '>'.", "error");
+      return;
+    }
+    setSavingRoomName(true);
+    try {
+      const updated = await apiClient.updateRoom(selectedRoom.id, { name: clean });
+      syncUpdatedRoom(updated);
+      setRenameRoomOpen(false);
+      showZoneNotice("right", "Đã đổi tên nhóm thành công.", "success");
+    } catch (err) {
+      showZoneNotice("right", err instanceof Error ? err.message : "Không thể đổi tên nhóm.", "error");
+    } finally {
+      setSavingRoomName(false);
+    }
+  };
+
+  const handleRoomAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !selectedRoom) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      showZoneNotice("right", "Chỉ hỗ trợ ảnh nhóm định dạng JPG, PNG hoặc WebP.", "warning");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showZoneNotice("right", "Ảnh nhóm không được vượt quá 5 MB.", "warning");
+      return;
+    }
+    setUploadingRoomAvatar(true);
+    showZoneNotice("right", "Đang kiểm duyệt ảnh nhóm bằng AI...", "info", 8000);
+    try {
+      const updated = await apiClient.uploadRoomAvatar(selectedRoom.id, file);
+      setFailedAvatarKeys({});
+      syncUpdatedRoom(updated);
+      showZoneNotice("right", "Đã cập nhật ảnh nhóm thành công.", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Không thể cập nhật ảnh nhóm.";
+      showZoneNotice("right", msg, msg.includes("chưa đạt chuẩn an toàn") ? "warning" : "error");
+    } finally {
+      setUploadingRoomAvatar(false);
+    }
+  };
+
+  const handleDeleteRoomAvatar = async () => {
+    if (!selectedRoom?.avatarObjectKey || uploadingRoomAvatar) return;
+    setUploadingRoomAvatar(true);
+    try {
+      const updated = await apiClient.deleteRoomAvatar(selectedRoom.id);
+      syncUpdatedRoom(updated);
+      showZoneNotice("right", "Đã xóa ảnh nhóm, quay về avatar ghép động.", "info");
+    } catch (err) {
+      showZoneNotice("right", err instanceof Error ? err.message : "Không thể xóa ảnh nhóm.", "error");
+    } finally {
+      setUploadingRoomAvatar(false);
+    }
+  };
+
+  const handleSaveNickname = async (targetUserId: string) => {
+    if (!selectedRoom || savingNicknameId) return;
+    const raw = (nicknameDrafts[targetUserId] ?? "").trim();
+    if (raw.length > 40) {
+      showZoneNotice("right", "Biệt danh tối đa 40 ký tự.", "error");
+      return;
+    }
+    if (raw.includes("<") || raw.includes(">")) {
+      showZoneNotice("right", "Biệt danh không được chứa ký tự '<' hoặc '>'.", "error");
+      return;
+    }
+    setSavingNicknameId(targetUserId);
+    try {
+      const updated = await apiClient.updateMemberNickname(selectedRoom.id, targetUserId, raw);
+      setRoomMembers(updated);
+      showZoneNotice("right", raw ? "Đã cập nhật biệt danh." : "Đã xóa biệt danh.", "success");
+    } catch (err) {
+      showZoneNotice("right", err instanceof Error ? err.message : "Không thể cập nhật biệt danh.", "error");
+    } finally {
+      setSavingNicknameId(null);
+    }
   };
 
   const handleAvatarFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -1192,6 +1370,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     return Array.from(map.entries());
   }, [messages]);
 
+  const nicknameByUserId = useMemo(() => {
+    const map: Record<string, string> = {};
+    roomMembers.forEach((m) => {
+      if (m.nickname && m.nickname.trim()) map[m.userId] = m.nickname.trim();
+    });
+    return map;
+  }, [roomMembers]);
+
   // Real group members from backend (fallback to message senders while loading)
   const roomMembersList = useMemo(() => {
     if (selectedRoom?.roomType === "GROUP" && roomMembers.length > 0) {
@@ -1199,6 +1385,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         id: m.userId,
         displayName: m.userId === user.id ? `${m.displayName} (Bạn)` : m.displayName,
         username: m.username,
+        nickname: m.nickname,
         avatarObjectKey: m.avatarObjectKey,
         isOwner: m.memberRole === "OWNER"
       }));
@@ -1213,6 +1400,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           id,
           displayName: `${user.displayName} (Bạn)`,
           username: user.username,
+          nickname: nicknameByUserId[id] || null,
           avatarObjectKey: user.avatarObjectKey,
           isOwner: selectedRoom?.createdBy === id
         };
@@ -1222,11 +1410,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         id,
         displayName: info?.displayName || "Thành viên",
         username: info?.username || "member",
+        nickname: nicknameByUserId[id] || null,
         avatarObjectKey: info?.avatarObjectKey,
         isOwner: selectedRoom?.createdBy === id
       };
     });
-  }, [messages, roomMembers, selectedRoom?.createdBy, selectedRoom?.roomType, user.avatarObjectKey, user.displayName, user.id, user.username, userDirectory]);
+  }, [messages, nicknameByUserId, roomMembers, selectedRoom?.createdBy, selectedRoom?.roomType, user.avatarObjectKey, user.displayName, user.id, user.username, userDirectory]);
 
   const addableFriends = useMemo(() => {
     const normalizeVn = (s: string) =>
@@ -1275,11 +1464,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const mediaDisabled = user.trustScore < 20;
 
   useEffect(() => {
-    if (!openMemberMenuId) return;
-    const onDocClick = () => setOpenMemberMenuId(null);
+    if (!openMemberMenuId && !rightUserMenuOpen) return;
+    const onDocClick = () => {
+      setOpenMemberMenuId(null);
+      setRightUserMenuOpen(false);
+    };
     window.addEventListener("click", onDocClick);
     return () => window.removeEventListener("click", onDocClick);
-  }, [openMemberMenuId]);
+  }, [openMemberMenuId, rightUserMenuOpen]);
 
   const handleExecuteConfirmAction = async () => {
     if (!confirmAction || confirmBusy) return;
@@ -1314,6 +1506,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         await apiClient.unfriend(confirmAction.targetId);
         showZoneNotice("right", `Đã hủy kết bạn với ${confirmAction.targetName}.`, "info");
         await refreshSidebar();
+      } else if (confirmAction.kind === "block" && confirmAction.targetId) {
+        const targetObj =
+          userDirectory[confirmAction.targetId] ||
+          (peerUserForDirect && peerUserForDirect.id === confirmAction.targetId ? peerUserForDirect : null);
+        if (targetObj) {
+          setBlockedUsers((prev) => (prev.some((x) => x.id === targetObj.id) ? prev : [...prev, targetObj]));
+        }
+        showZoneNotice("right", `Đã chặn ${confirmAction.targetName}.`, "warning");
       }
       setConfirmAction(null);
     } catch (err) {
@@ -1358,7 +1558,25 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     return !u || `${u.displayName} @${u.username}`.toLowerCase().includes(friendKeyword);
   });
 
-  const renderGroupAvatar = (size: number, fontSize: number, withDot = false) => {
+  const renderGroupAvatar = (size: number, fontSize: number, withDot = false, roomObj: ChatRoom | null = selectedRoom) => {
+    const customUrl = getRoomAvatarUrl(roomObj?.id, roomObj?.avatarObjectKey);
+    if (customUrl && !failedAvatarKeys[customUrl]) {
+      return (
+        <div
+          className={`aegis-avatar ${avatarToneClass(roomObj?.id || "group")}`}
+          style={{ width: size, height: size, fontSize: Math.round(size * 0.34) }}
+        >
+          <img
+            src={customUrl}
+            alt={roomObj?.name || "Ảnh nhóm"}
+            className="av-img"
+            onError={() => setFailedAvatarKeys((prev) => (prev[customUrl] ? prev : { ...prev, [customUrl]: true }))}
+          />
+          {withDot && <span className="online-dot" />}
+        </div>
+      );
+    }
+
     const total = roomMembersList.length;
     const hasOverflow = total >= 5;
     const shownMembers = roomMembersList.slice(0, hasOverflow ? 3 : Math.min(4, total));
@@ -1495,7 +1713,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     onClick={() => handleSelectRoom(r, "INBOX")}
                   >
                     {r.roomType === "GROUP" ? (
-                      renderGroupAvatar(44, 8.5, true)
+                      renderGroupAvatar(44, 8.5, true, r)
                     ) : (
                       <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 44, height: 44 }}>
                         {renderAvatarContent(
@@ -2810,7 +3028,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   !prevMsg ||
                   new Date(m.createdAt).getTime() - new Date(prevMsg.createdAt).getTime() > 10 * 60 * 1000;
                 const senderInfo = userDirectory[m.senderId];
-                const senderName = mine ? user.displayName : senderInfo?.displayName || "Thành viên";
+                const senderRealName = mine ? user.displayName : senderInfo?.displayName || "Thành viên";
+                const senderLabel = mine
+                  ? nicknameByUserId[user.id] || user.displayName
+                  : nicknameByUserId[m.senderId] || senderRealName;
 
                 return (
                   <div key={m.id} className="flex flex-col gap-2">
@@ -2818,11 +3039,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     <div className={`msg-group msg-pop ${mine ? "me" : "them"}`}>
                       {!mine && (
                         <div className={`msg-avatar ${avatarToneClass(m.senderId)}`}>
-                          {renderAvatarContent(m.senderId, senderName, senderInfo?.avatarObjectKey)}
+                          {renderAvatarContent(m.senderId, senderRealName, senderInfo?.avatarObjectKey)}
                         </div>
                       )}
                       <div className="msg-stack">
-                        {!mine && isGroupRoom && <span className={`sender-name ${senderToneClass(m.senderId)}`}>{senderName}</span>}
+                        {!mine && isGroupRoom && <span className={`sender-name ${senderToneClass(m.senderId)}`}>{senderLabel}</span>}
                         {m.messageType === "IMAGE" || m.messageType === "VIDEO" ? (
                           isRequestRoom ? (
                             <div className="minor-locked-box">
@@ -3067,15 +3288,81 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 {isGroupRoom ? "Thông tin nhóm" : "Thông tin người dùng"}
               </span>
             </div>
-            <button
-              type="button"
-              className="icon-circle"
-              style={{ width: 30, height: 30 }}
-              title="Tùy chỉnh đoạn chat"
-              onClick={() => setRightCustomizeOpen(true)}
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                className="icon-circle"
+                style={{ width: 30, height: 30 }}
+                title="Tùy chỉnh đoạn chat"
+                onClick={() => {
+                  setRightUserMenuOpen(false);
+                  setRightCustomizeOpen(true);
+                }}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+              {!isGroupRoom && selectedRoom && (
+                <div className="member-menu-wrap" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="icon-circle"
+                    style={{ width: 30, height: 30 }}
+                    title="Tùy chọn khác"
+                    onClick={() => setRightUserMenuOpen((v) => !v)}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {rightUserMenuOpen && (
+                    <div className="member-menu-pop">
+                      <button
+                        type="button"
+                        className="member-menu-item"
+                        onClick={() => {
+                          setRightUserMenuOpen(false);
+                          void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", "Đã hạn chế tài khoản này.", "right");
+                        }}
+                      >
+                        <ShieldOff className="h-4 w-4" />
+                        <span>Hạn chế tài khoản</span>
+                      </button>
+                      {peerUserForDirect && friendUserIds.has(peerUserForDirect.id) && (
+                        <button
+                          type="button"
+                          className="member-menu-item"
+                          onClick={() => {
+                            setRightUserMenuOpen(false);
+                            setConfirmAction({
+                              kind: "unfriend",
+                              targetId: peerUserForDirect.id,
+                              targetName: roomDisplayName
+                            });
+                          }}
+                        >
+                          <UserX className="h-4 w-4" />
+                          <span>Hủy kết bạn</span>
+                        </button>
+                      )}
+                      <div className="member-menu-divider" />
+                      <button
+                        type="button"
+                        className="member-menu-item danger"
+                        onClick={() => {
+                          setRightUserMenuOpen(false);
+                          setConfirmAction({
+                            kind: "block",
+                            targetId: peerUserForDirect?.id || selectedRoom.peerUserId || undefined,
+                            targetName: roomDisplayName
+                          });
+                        }}
+                      >
+                        <Ban className="h-4 w-4" />
+                        <span>Chặn người dùng</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {renderNoticeBanner(rightNotice, "zone-notice right-zone-notice", () => clearZoneNotice("right"))}
@@ -3160,40 +3447,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             )}
           </div>
 
-          {!isGroupRoom && selectedRoom && (
-            <div className="drawer-card mx-3 mb-2.5 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  Tên người dùng
-                </div>
-                <div className="font-semibold text-[13px] truncate">
-                  @{peerUserForDirect?.username || roomDisplayName.toLowerCase().replace(/\s+/g, "_")}
-                </div>
-              </div>
-              <div className="flex gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  className="aegis-btn aegis-btn-sm aegis-btn-subtle"
-                  style={{ padding: "4px 8px", fontSize: 11 }}
-                  onClick={() => void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", "Đã hạn chế tài khoản này.", "right")}
-                >
-                  Hạn chế
-                </button>
-                <button
-                  type="button"
-                  className="aegis-btn aegis-btn-sm aegis-btn-subtle"
-                  style={{ padding: "4px 8px", fontSize: 11, color: "var(--danger)" }}
-                  onClick={() => {
-                    if (peerUserForDirect) setBlockedUsers((prev) => [...prev, peerUserForDirect]);
-                    showZoneNotice("right", `Đã chặn ${roomDisplayName}.`, "warning");
-                  }}
-                >
-                  Chặn
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="tg-tabs right-tabs">
             {isGroupRoom && (
               <button
@@ -3262,9 +3515,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             <span className="online-dot" />
                           </div>
                           <div className="min-w-0">
-                            <div className="member-name-label font-semibold text-[13px] truncate">{mb.displayName}</div>
-                            <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                              {mb.isOwner ? "Trưởng phòng" : "Thành viên"}
+                            <div className="member-name-label font-semibold text-[13px] truncate">
+                              {mb.nickname ? (isSelf ? `${mb.nickname} (Bạn)` : mb.nickname) : mb.displayName}
+                            </div>
+                            <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
+                              {mb.nickname ? cleanName : mb.isOwner ? "Trưởng phòng" : "Thành viên"}
                             </div>
                           </div>
                         </button>
@@ -3790,25 +4045,71 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               <span className="font-bold text-[15px]">Tùy chỉnh đoạn chat</span>
             </div>
           </div>
+          {renderNoticeBanner(rightNotice, "zone-notice right-zone-notice", () => clearZoneNotice("right"))}
           <div className="right-scroll">
-            {isGroupRoom && (
+            {isGroupRoom && selectedRoom && (
               <>
+                <input
+                  ref={roomAvatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handleRoomAvatarSelected(e)}
+                />
                 <button
                   type="button"
                   className="cust-item"
-                  onClick={() => showZoneNotice("right", "Đổi tên nhóm sẽ cập nhật trực tiếp tại đây.", "info")}
+                  onClick={() => {
+                    setRenameRoomInput(selectedRoom.name || "");
+                    setRenameRoomOpen((v) => !v);
+                  }}
                 >
                   <Pencil className="h-4 w-4" />
                   <span>Đổi tên đoạn chat</span>
                 </button>
+                {renameRoomOpen && (
+                  <div className="px-3 pb-2.5 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      className="field-input flex-1"
+                      style={{ marginBottom: 0, height: 32, fontSize: 12.5 }}
+                      placeholder="Nhập tên nhóm mới..."
+                      value={renameRoomInput}
+                      maxLength={80}
+                      onChange={(e) => setRenameRoomInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-compact aegis-btn-primary shrink-0"
+                      disabled={savingRoomName}
+                      onClick={() => void handleSaveRoomName()}
+                    >
+                      {savingRoomName ? "..." : "Lưu"}
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className="cust-item"
-                  onClick={() => showZoneNotice("right", "Ảnh nhóm mới sẽ được kiểm duyệt qua AI trước khi lưu.", "info")}
+                  disabled={uploadingRoomAvatar}
+                  onClick={() => roomAvatarInputRef.current?.click()}
                 >
                   <ImageIcon className="h-4 w-4" />
-                  <span>Thay đổi ảnh nhóm</span>
+                  <span>{uploadingRoomAvatar ? "Đang duyệt ảnh nhóm..." : "Thay đổi ảnh nhóm"}</span>
                 </button>
+                {selectedRoom.avatarObjectKey && (
+                  <button
+                    type="button"
+                    className="cust-item"
+                    style={{ color: "var(--danger)" }}
+                    disabled={uploadingRoomAvatar}
+                    onClick={() => void handleDeleteRoomAvatar()}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>Xóa ảnh nhóm</span>
+                  </button>
+                )}
               </>
             )}
             <div className="cust-item" style={{ cursor: "default" }}>
@@ -3823,21 +4124,72 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   className={`theme-dot ${roomTheme === p.color ? "active" : ""}`}
                   style={{ background: p.color }}
                   title={p.label}
-                  onClick={() => handleApplyRoomTheme(p, "right")}
+                  onClick={() => void handleApplyRoomTheme(p, "right")}
                 />
               ))}
             </div>
             <button
               type="button"
               className="cust-item"
-              onClick={() => showZoneNotice("right", "Chỉnh sửa biệt danh thành viên trong đoạn chat.", "info")}
+              onClick={() => {
+                const next = !nicknamesOpen;
+                setNicknamesOpen(next);
+                if (next) {
+                  const drafts: Record<string, string> = {};
+                  roomMembers.forEach((m) => {
+                    drafts[m.userId] = m.nickname || "";
+                  });
+                  setNicknameDrafts(drafts);
+                }
+              }}
             >
               <UserIcon className="h-4 w-4" />
               <span>Chỉnh sửa biệt danh</span>
             </button>
+            {nicknamesOpen && (
+              <div className="px-3 pb-3 space-y-2">
+                {roomMembers.length === 0 ? (
+                  <p className="text-xs py-2" style={{ color: "var(--text-secondary)" }}>
+                    Chưa tải được danh sách thành viên.
+                  </p>
+                ) : (
+                  roomMembers.map((m) => (
+                    <div key={m.userId} className="drawer-card p-2 space-y-1.5" style={{ marginBottom: 0 }}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className={`aegis-avatar ${avatarToneClass(m.userId)}`} style={{ width: 26, height: 26, fontSize: 10 }}>
+                          {renderAvatarContent(m.userId, m.displayName, m.avatarObjectKey)}
+                        </div>
+                        <span className="text-xs font-semibold truncate">{m.displayName}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          className="field-input flex-1"
+                          style={{ marginBottom: 0, height: 30, fontSize: 12 }}
+                          placeholder="Đặt biệt danh (để trống để xóa)"
+                          maxLength={40}
+                          value={nicknameDrafts[m.userId] ?? ""}
+                          onChange={(e) =>
+                            setNicknameDrafts((prev) => ({ ...prev, [m.userId]: e.target.value }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="aegis-btn aegis-btn-compact aegis-btn-primary shrink-0"
+                          style={{ height: 30 }}
+                          disabled={savingNicknameId === m.userId}
+                          onClick={() => void handleSaveNickname(m.userId)}
+                        >
+                          {savingNicknameId === m.userId ? "..." : "Lưu"}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </div>
         </div>
-        {renderNoticeBanner(leftNotice, "zone-notice left-zone-notice", () => clearZoneNotice("left"))}
       </aside>
 
       {/* ==================== MENU ☰ (Spring Pop Telegram Web K) ==================== */}
@@ -3945,7 +4297,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   ? "Chuyển quyền Trưởng phòng?"
                   : confirmAction.kind === "leave"
                     ? "Rời khỏi nhóm?"
-                    : "Hủy kết bạn?"}
+                    : confirmAction.kind === "block"
+                      ? "Chặn người dùng?"
+                      : "Hủy kết bạn?"}
             </div>
             <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--text-secondary)" }}>
               {confirmAction.kind === "kick"
@@ -3954,7 +4308,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   ? `${confirmAction.targetName} sẽ trở thành Trưởng phòng mới, còn bạn sẽ chuyển về vai trò Thành viên.`
                   : confirmAction.kind === "leave"
                     ? `Bạn sẽ rời khỏi nhóm "${confirmAction.targetName}". Nếu bạn là Trưởng phòng, hệ thống sẽ tự chuyển quyền cho thành viên vào nhóm sớm nhất.`
-                    : `Bạn và ${confirmAction.targetName} sẽ không còn nằm trong danh sách bạn bè của nhau.`}
+                    : confirmAction.kind === "block"
+                      ? `${confirmAction.targetName} sẽ không thể nhắn tin hoặc gửi lời mời kết bạn cho bạn.`
+                      : `Bạn và ${confirmAction.targetName} sẽ không còn nằm trong danh sách bạn bè của nhau.`}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -3981,7 +4337,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       ? "Chuyển quyền"
                       : confirmAction.kind === "leave"
                         ? "Rời nhóm"
-                        : "Hủy kết bạn"}
+                        : confirmAction.kind === "block"
+                          ? "Chặn"
+                          : "Hủy kết bạn"}
               </button>
             </div>
           </div>

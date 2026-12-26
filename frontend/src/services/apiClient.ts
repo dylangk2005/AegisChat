@@ -42,6 +42,11 @@ export function getUserAvatarUrl(userId?: string | null, avatarObjectKey?: strin
   return `/api/v1/users/${userId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`;
 }
 
+export function getRoomAvatarUrl(roomId?: string | null, avatarObjectKey?: string | null): string | null {
+  if (!roomId || !avatarObjectKey) return null;
+  return `/api/v1/rooms/${roomId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -190,6 +195,28 @@ export const apiClient = {
   leaveGroupRoom: (roomId: string) =>
     request<void>(`/api/v1/rooms/${roomId}/leave`, {
       method: "POST"
+    }),
+  updateRoom: (roomId: string, payload: { name?: string; themeColor?: string }) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }),
+  uploadRoomAvatar: (roomId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ChatRoom>(`/api/v1/rooms/${roomId}/avatar`, {
+      method: "POST",
+      body: form
+    });
+  },
+  deleteRoomAvatar: (roomId: string) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}/avatar`, {
+      method: "DELETE"
+    }),
+  updateMemberNickname: (roomId: string, targetUserId: string, nickname: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members/${targetUserId}/nickname`, {
+      method: "PATCH",
+      body: JSON.stringify({ nickname })
     }),
   uploadMedia: (roomId: string, mediaType: "IMAGE" | "VIDEO", file: File) => {
     const form = new FormData();
