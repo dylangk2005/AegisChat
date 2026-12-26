@@ -15,6 +15,7 @@ import {
   BellOff,
   Camera,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -186,6 +187,72 @@ function formatTimeShort(iso?: string | null): string {
   return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatSidebarTime(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYesterday) return "Hôm qua";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  if (d.getFullYear() === now.getFullYear()) return `${dd}/${mm}`;
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+
+function trimTextPreview(text?: string | null): string {
+  if (!text) return "";
+  const normalized = text.trim().replace(/\s+/g, " ");
+  return normalized.length > 60 ? `${normalized.slice(0, 60)}...` : normalized;
+}
+
+function shortSenderName(name?: string | null): string {
+  if (!name) return "";
+  const trimmed = name.trim();
+  if (trimmed.length <= 10) return trimmed;
+  const parts = trimmed.split(/\s+/);
+  return parts[parts.length - 1] || trimmed;
+}
+
+function buildPreviewFromMessage(msg: ChatMessageView): string {
+  const status = String(msg.moderationStatus || "");
+  if (msg.messageType === "IMAGE") {
+    if (status === "BLOCKED") return "Ảnh đã bị ẩn do vi phạm";
+    if (status === "PENDING" || status === "PREMOD_HOLD") {
+      return "Đang kiểm duyệt một ảnh...";
+    }
+    return "Đã gửi một ảnh";
+  }
+  if (msg.messageType === "VIDEO") {
+    if (status === "BLOCKED") return "Video đã bị ẩn do vi phạm";
+    if (status === "PENDING" || status === "PREMOD_HOLD") {
+      return "Đang kiểm duyệt một video...";
+    }
+    return "Đã gửi một video";
+  }
+  return trimTextPreview(msg.textContent);
+}
+
+function sortRoomsByRecent(list: ChatRoom[]): ChatRoom[] {
+  return [...list].sort((a, b) => {
+    const ta = new Date(a.lastMessageAt || a.createdAt || 0).getTime();
+    const tb = new Date(b.lastMessageAt || b.createdAt || 0).getTime();
+    return tb - ta;
+  });
+}
+
 function formatMonthLabel(iso?: string | null): string {
   if (!iso) return "Gần đây";
   const d = new Date(iso);
@@ -342,6 +409,22 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [addingMembers, setAddingMembers] = useState(false);
   const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
   const [rightUserMenuOpen, setRightUserMenuOpen] = useState(false);
+
+  // Receipts (Đã gửi / Đã nhận / Đã xem) & Typing Indicator
+  const [typingByRoom, setTypingByRoom] = useState<Record<string, Record<string, number>>>({});
+  const lastTypingSentRef = useRef<number>(0);
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingRoomRef = useRef<string | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [receiptPopoverOpen, setReceiptPopoverOpen] = useState(false);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollDown(distanceFromBottom > 120);
+  };
   const [profileMember, setProfileMember] = useState<{
     id: string;
     displayName: string;
@@ -581,9 +664,60 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     }
   };
 
+  const refreshRoomLists = async () => {
+    const [inbox, reqFolder, archFolder, restFolder] = await Promise.all([
+      apiClient.listRooms("INBOX"),
+      apiClient.listRooms("REQUEST").catch(() => [] as ChatRoom[]),
+      apiClient.listRooms("ARCHIVED").catch(() => [] as ChatRoom[]),
+      apiClient.listRooms("RESTRICTED").catch(() => [] as ChatRoom[])
+    ]);
+    setRooms(sortRoomsByRecent(inbox));
+    setRequestRooms(sortRoomsByRecent(reqFolder));
+    setArchivedRooms(sortRoomsByRecent(archFolder));
+    setRestrictedRooms(sortRoomsByRecent(restFolder));
+  };
+
+  const patchRoomLastMessage = (roomId: string, patch: Partial<ChatRoom>) => {
+    const apply = (prev: ChatRoom[]) => {
+      if (!prev.some((r) => r.id === roomId)) return prev;
+      return sortRoomsByRecent(prev.map((r) => (r.id === roomId ? { ...r, ...patch } : r)));
+    };
+    setRooms(apply);
+    setRequestRooms(apply);
+    setArchivedRooms(apply);
+    setRestrictedRooms(apply);
+  };
+
+  const formatRoomSubtitle = (r: ChatRoom): string => {
+    if (!r.lastMessagePreview) return "Chưa có tin nhắn";
+    if (r.lastMessageSenderId === user.id) return `Bạn: ${r.lastMessagePreview}`;
+    if (r.roomType === "GROUP" && r.lastMessageSenderName) {
+      return `${shortSenderName(r.lastMessageSenderName)}: ${r.lastMessagePreview}`;
+    }
+    return r.lastMessagePreview;
+  };
+
   const refreshMessages = async (roomId: string) => {
     const list = await apiClient.listMessages(roomId, 50);
     setMessages([...list].reverse());
+    if (list.length > 0) {
+      const latest = list[0];
+      const member = selectedRoom?.id === roomId
+        ? roomMembers.find((mb) => mb.userId === latest.senderId)
+        : undefined;
+      const resolvedSenderName =
+        latest.senderId === user.id
+          ? user.displayName
+          : member?.nickname?.trim() || member?.displayName || userDirectory[latest.senderId]?.displayName || null;
+      patchRoomLastMessage(roomId, {
+        lastMessagePreview: buildPreviewFromMessage(latest),
+        lastMessageAt: latest.createdAt,
+        lastMessageSenderId: latest.senderId,
+        lastMessageSenderName: resolvedSenderName,
+        lastMessageType: latest.messageType,
+        lastMessageStatus: latest.moderationStatus
+      });
+    }
   };
 
   useEffect(() => {
@@ -611,10 +745,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setSelectedNewMembers([]);
     setInChatSearchOpen(false);
     setInChatSearchQuery("");
+    setShowScrollDown(false);
+    setReceiptPopoverOpen(false);
     if (selectedRoom.themeColor) {
       setRoomTheme(selectedRoom.themeColor);
     }
     void refreshMessages(selectedRoom.id).catch(() => undefined);
+    if (
+      selectedRoomFolder !== "REQUEST" &&
+      selectedRoomFolder !== "RESTRICTED" &&
+      document.visibilityState === "visible"
+    ) {
+      void apiClient.markRoomRead(selectedRoom.id).catch(() => undefined);
+      stompService.sendRead(selectedRoom.id);
+    }
     void apiClient
       .listRoomMembers(selectedRoom.id)
       .then((members) => {
@@ -635,11 +779,175 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         );
       })
       .catch(() => setRoomMembers([]));
+    return () => {
+      if (typingRoomRef.current) {
+        stompService.sendTyping(typingRoomRef.current, false);
+        typingRoomRef.current = null;
+        lastTypingSentRef.current = 0;
+      }
+      if (typingIdleTimerRef.current) {
+        clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+    };
   }, [selectedRoom]);
+
+  const applyTypingEvent = (roomId: string, uid: string, isTyping: boolean) => {
+    if (!roomId || !uid || uid === user.id) return;
+    setTypingByRoom((prev) => {
+      const cur = prev[roomId] ? { ...prev[roomId] } : {};
+      if (isTyping) {
+        cur[uid] = Date.now() + 4200;
+      } else {
+        if (!(uid in cur)) return prev;
+        delete cur[uid];
+      }
+      if (Object.keys(cur).length === 0) {
+        const next = { ...prev };
+        delete next[roomId];
+        return next;
+      }
+      return { ...prev, [roomId]: cur };
+    });
+  };
+
+  const applyReceiptUpdate = (
+    roomId: string,
+    uid: string,
+    lastDeliveredAt?: string | null,
+    lastReadAt?: string | null
+  ) => {
+    if (!roomId || !uid) return;
+    const pickLater = (a?: string | null, b?: string | null): string | null | undefined => {
+      if (!b) return a;
+      if (!a) return b;
+      return new Date(b).getTime() > new Date(a).getTime() ? b : a;
+    };
+    if (selectedRoom?.id === roomId) {
+      setRoomMembers((prev) =>
+        prev.map((mb) =>
+          mb.userId === uid
+            ? {
+                ...mb,
+                lastDeliveredAt: pickLater(mb.lastDeliveredAt, lastDeliveredAt),
+                lastReadAt: pickLater(mb.lastReadAt, lastReadAt)
+              }
+            : mb
+        )
+      );
+    }
+    if (uid !== user.id) {
+      const updateList = (prev: ChatRoom[]) => {
+        if (!prev.some((r) => r.id === roomId)) return prev;
+        return prev.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                peerMaxDeliveredAt: pickLater(r.peerMaxDeliveredAt, lastDeliveredAt),
+                peerMaxReadAt: pickLater(r.peerMaxReadAt, lastReadAt)
+              }
+            : r
+        );
+      };
+      setRooms(updateList);
+      setRequestRooms(updateList);
+      setArchivedRooms(updateList);
+      setRestrictedRooms(updateList);
+    }
+  };
+
+  const stopSelfTyping = () => {
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (typingRoomRef.current) {
+      stompService.sendTyping(typingRoomRef.current, false);
+      typingRoomRef.current = null;
+      lastTypingSentRef.current = 0;
+    }
+  };
+
+  const handleComposerTextChange = (val: string) => {
+    setText(val);
+    if (
+      newMsgOpen ||
+      !selectedRoom ||
+      selectedRoomFolder === "REQUEST" ||
+      selectedRoomFolder === "RESTRICTED"
+    ) {
+      return;
+    }
+    if (!val.trim()) {
+      stopSelfTyping();
+      return;
+    }
+    const now = Date.now();
+    if (typingRoomRef.current !== selectedRoom.id || now - lastTypingSentRef.current >= 2000) {
+      stompService.sendTyping(selectedRoom.id, true);
+      typingRoomRef.current = selectedRoom.id;
+      lastTypingSentRef.current = now;
+    }
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current);
+    }
+    typingIdleTimerRef.current = setTimeout(() => {
+      stopSelfTyping();
+    }, 2500);
+  };
+
+  // Auto-expire stale typing indicators (e.g. peer closed tab abruptly)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setTypingByRoom((prev) => {
+        let changed = false;
+        const next: Record<string, Record<string, number>> = {};
+        for (const [rid, map] of Object.entries(prev)) {
+          const kept: Record<string, number> = {};
+          for (const [uid, exp] of Object.entries(map)) {
+            if (exp > now) {
+              kept[uid] = exp;
+            } else {
+              changed = true;
+            }
+          }
+          if (Object.keys(kept).length > 0) {
+            next[rid] = kept;
+          } else if (Object.keys(map).length > 0) {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Send read receipt when tab becomes visible again
+  useEffect(() => {
+    const onVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        selectedRoom &&
+        selectedRoomFolder !== "REQUEST" &&
+        selectedRoomFolder !== "RESTRICTED"
+      ) {
+        void apiClient.markRoomRead(selectedRoom.id).catch(() => undefined);
+        stompService.sendRead(selectedRoom.id);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [selectedRoom, selectedRoomFolder]);
+
+  const activeTypersInSelectedRoom = selectedRoom
+    ? Object.keys(typingByRoom[selectedRoom.id] || {})
+    : [];
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, activeTypersInSelectedRoom.length]);
 
   useEffect(() => {
     let unsubRoom: (() => void) | undefined;
@@ -647,16 +955,83 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     let unsubTrustAlerts: (() => void) | undefined;
 
     stompService.connect(() => {
+      void apiClient.ackDeliveredAll().catch(() => undefined);
       if (selectedRoom) {
-        unsubRoom = stompService.subscribe(`/topic/room.${selectedRoom.id}`, () => {
+        unsubRoom = stompService.subscribe(`/topic/room.${selectedRoom.id}`, (payload) => {
+          const eventType = String(payload.eventType ?? "");
+          if (eventType === "TYPING") {
+            applyTypingEvent(selectedRoom.id, String(payload.userId ?? ""), Boolean(payload.isTyping));
+            return;
+          }
+          if (eventType === "RECEIPT_UPDATED") {
+            applyReceiptUpdate(
+              selectedRoom.id,
+              String(payload.userId ?? ""),
+              payload.lastDeliveredAt ? String(payload.lastDeliveredAt) : null,
+              payload.lastReadAt ? String(payload.lastReadAt) : null
+            );
+            return;
+          }
+          const msgObj = payload.message as Record<string, unknown> | undefined;
+          const senderId = String(payload.senderId ?? msgObj?.senderId ?? "");
+          if (senderId) {
+            applyTypingEvent(selectedRoom.id, senderId, false);
+          }
           void refreshMessages(selectedRoom.id).catch(() => undefined);
+          if (
+            senderId &&
+            senderId !== user.id &&
+            selectedRoomFolder !== "REQUEST" &&
+            selectedRoomFolder !== "RESTRICTED" &&
+            document.visibilityState === "visible"
+          ) {
+            stompService.sendRead(selectedRoom.id);
+          }
         });
       }
       unsubRoomEvents = stompService.subscribe("/user/queue/room-events", (payload) => {
         const eventRoomId = String(payload.roomId ?? "");
-        if (payload.eventType === "MODERATION_UPDATED" && selectedRoom && eventRoomId === selectedRoom.id) {
+        const eventType = String(payload.eventType ?? "");
+        const eventSenderId = String(payload.senderId ?? "");
+        if (eventType === "TYPING") {
+          applyTypingEvent(eventRoomId, String(payload.userId ?? ""), Boolean(payload.isTyping));
+          return;
+        }
+        if (eventType === "RECEIPT_UPDATED") {
+          applyReceiptUpdate(
+            eventRoomId,
+            String(payload.userId ?? ""),
+            payload.lastDeliveredAt ? String(payload.lastDeliveredAt) : null,
+            payload.lastReadAt ? String(payload.lastReadAt) : null
+          );
+          return;
+        }
+        if (eventType === "NEW_MESSAGE_TEXT" && eventSenderId) {
+          applyTypingEvent(eventRoomId, eventSenderId, false);
+        }
+        if (eventType === "MODERATION_UPDATED" || eventType === "NEW_MESSAGE_TEXT") {
+          void refreshRoomLists().catch(() => undefined);
+        }
+        if (eventType === "NEW_MESSAGE_TEXT" && eventRoomId && eventSenderId !== user.id) {
+          if (
+            selectedRoom &&
+            eventRoomId === selectedRoom.id &&
+            selectedRoomFolder !== "REQUEST" &&
+            selectedRoomFolder !== "RESTRICTED" &&
+            document.visibilityState === "visible"
+          ) {
+            stompService.sendRead(eventRoomId);
+          } else {
+            stompService.sendDelivered(eventRoomId);
+          }
+        }
+        if (eventType === "MODERATION_UPDATED" && selectedRoom && eventRoomId === selectedRoom.id) {
           void refreshMessages(selectedRoom.id).catch(() => undefined);
-        } else if (eventRoomId && (!selectedRoom || eventRoomId !== selectedRoom.id)) {
+        } else if (
+          eventRoomId &&
+          eventSenderId !== user.id &&
+          (!selectedRoom || eventRoomId !== selectedRoom.id)
+        ) {
           setUnreadRoomIds((prev) => new Set(prev).add(eventRoomId));
         }
       });
@@ -672,12 +1047,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       unsubRoomEvents?.();
       unsubTrustAlerts?.();
     };
-  }, [selectedRoom]);
+  }, [selectedRoom, selectedRoomFolder]);
 
   useEffect(() => {
     const closeMenus = () => {
       setMenuOpen(false);
       setAttachMenuOpen(false);
+      setReceiptPopoverOpen(false);
     };
     window.addEventListener("click", closeMenus);
     return () => window.removeEventListener("click", closeMenus);
@@ -850,7 +1226,16 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           setStagedAttachment(null);
         }
         if (text.trim()) {
-          stompService.sendText(created.id, text.trim());
+          const trimmed = text.trim();
+          stompService.sendText(created.id, trimmed);
+          patchRoomLastMessage(created.id, {
+            lastMessagePreview: trimTextPreview(trimmed),
+            lastMessageAt: new Date().toISOString(),
+            lastMessageSenderId: user.id,
+            lastMessageSenderName: user.displayName,
+            lastMessageType: "TEXT",
+            lastMessageStatus: "SAFE"
+          });
           setText("");
         }
         await refreshMessages(created.id);
@@ -880,7 +1265,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         setStagedAttachment(null);
       }
       if (text.trim()) {
-        stompService.sendText(selectedRoom.id, text.trim());
+        const trimmed = text.trim();
+        stopSelfTyping();
+        stompService.sendText(selectedRoom.id, trimmed);
+        patchRoomLastMessage(selectedRoom.id, {
+          lastMessagePreview: trimTextPreview(trimmed),
+          lastMessageAt: new Date().toISOString(),
+          lastMessageSenderId: user.id,
+          lastMessageSenderName: user.displayName,
+          lastMessageType: "TEXT",
+          lastMessageStatus: "SAFE"
+        });
         setText("");
       }
     } catch (err) {
@@ -1704,7 +2099,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 const active = !newMsgOpen && selectedRoom?.id === r.id;
                 const title = r.name || "Trò chuyện 1-1";
                 const isUnread = unreadRoomIds.has(r.id);
-                const lastTime = formatTimeShort(r.lastMessageAt || r.createdAt);
+                const lastTime = formatSidebarTime(r.lastMessageAt || r.createdAt);
                 return (
                   <button
                     key={r.id}
@@ -1729,7 +2124,42 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         <strong className="truncate text-[13.5px]">{title}</strong>
                         {lastTime && <span className="chat-time">{lastTime}</span>}
                       </div>
-                      <div className="chat-sub">{r.roomType === "GROUP" ? "Nhóm bảo vệ AI" : "Kết nối trực tiếp"}</div>
+                      {(() => {
+                        const typerIds = Object.keys(typingByRoom[r.id] || {});
+                        if (typerIds.length > 0) {
+                          const firstName = userDirectory[typerIds[0]]?.displayName;
+                          const typingLabel =
+                            r.roomType === "GROUP" && firstName
+                              ? `${shortSenderName(firstName)} đang soạn tin...`
+                              : "Đang soạn tin...";
+                          return <div className="chat-sub typing">{typingLabel}</div>;
+                        }
+                        if (r.lastMessageSenderId === user.id && r.lastMessageAt) {
+                          const msgMs = new Date(r.lastMessageAt).getTime();
+                          const isSeen = Boolean(
+                            r.peerMaxReadAt && new Date(r.peerMaxReadAt).getTime() >= msgMs
+                          );
+                          const isDelivered = Boolean(
+                            r.peerMaxDeliveredAt && new Date(r.peerMaxDeliveredAt).getTime() >= msgMs
+                          );
+                          return (
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="chat-sub flex-1 min-w-0">{formatRoomSubtitle(r)}</div>
+                              <span
+                                className={`sidebar-receipt ${isSeen ? "seen" : ""}`}
+                                title={isSeen ? "Đã xem" : isDelivered ? "Đã nhận" : "Đã gửi"}
+                              >
+                                {isSeen || isDelivered ? (
+                                  <CheckCheck className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" />
+                                )}
+                              </span>
+                            </div>
+                          );
+                        }
+                        return <div className="chat-sub">{formatRoomSubtitle(r)}</div>;
+                      })()}
                     </div>
                     {isUnread && <span className="pill-count">1</span>}
                   </button>
@@ -2018,13 +2448,22 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn 1-1"}</span>
-                      {folderType === "REQUEST" && (
-                        <span className="aegis-badge badge-neutral" style={{ fontSize: 10, padding: "1px 6px" }}>
-                          Người lạ
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {formatSidebarTime(r.lastMessageAt || r.createdAt) && (
+                          <span className="chat-time">{formatSidebarTime(r.lastMessageAt || r.createdAt)}</span>
+                        )}
+                        {folderType === "REQUEST" && (
+                          <span className="aegis-badge badge-neutral" style={{ fontSize: 10, padding: "1px 6px" }}>
+                            Người lạ
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="chat-sub">{r.roomType === "GROUP" ? "Nhóm" : "Tin nhắn riêng"}</div>
+                    {Object.keys(typingByRoom[r.id] || {}).length > 0 ? (
+                      <div className="chat-sub typing">Đang soạn tin...</div>
+                    ) : (
+                      <div className="chat-sub">{formatRoomSubtitle(r)}</div>
+                    )}
                   </div>
                   {(folderType === "ARCHIVED" || folderType === "RESTRICTED") && (
                     <button
@@ -2976,7 +3415,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               </div>
             </div>
           ) : (
-            <div className="chat-scroll-area">
+            <div className="chat-scroll-area" ref={chatScrollRef} onScroll={handleChatScroll}>
               {selectedRoom && (
                 <div className="room-intro">
                   {isGroupRoom ? (
@@ -3084,9 +3523,200 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         )}
                       </div>
                     </div>
+                    {idx === filteredMessages.length - 1 && (mine || isGroupRoom) && (() => {
+                      const msgMs = new Date(m.createdAt).getTime();
+                      const others = roomMembers.filter(
+                        (mb) => mb.userId !== m.senderId && mb.userId !== user.id
+                      );
+                      const seenBy = others.filter(
+                        (mb) => mb.lastReadAt && new Date(mb.lastReadAt).getTime() >= msgMs
+                      );
+                      const deliveredOnly = others.filter(
+                        (mb) =>
+                          (!mb.lastReadAt || new Date(mb.lastReadAt).getTime() < msgMs) &&
+                          mb.lastDeliveredAt &&
+                          new Date(mb.lastDeliveredAt).getTime() >= msgMs
+                      );
+                      const unseen = others.filter(
+                        (mb) =>
+                          (!mb.lastReadAt || new Date(mb.lastReadAt).getTime() < msgMs) &&
+                          (!mb.lastDeliveredAt || new Date(mb.lastDeliveredAt).getTime() < msgMs)
+                      );
+
+                      if (!isGroupRoom) {
+                        if (seenBy.length > 0) {
+                          return (
+                            <div
+                              className="msg-receipt-row"
+                              title={`Đã xem lúc ${formatTimeShort(seenBy[0].lastReadAt)}`}
+                            >
+                              <span className={`seen-mini-avatar ${avatarToneClass(seenBy[0].userId)}`}>
+                                {renderAvatarContent(
+                                  seenBy[0].userId,
+                                  seenBy[0].displayName,
+                                  seenBy[0].avatarObjectKey
+                                )}
+                              </span>
+                            </div>
+                          );
+                        }
+                        if (deliveredOnly.length > 0) {
+                          return (
+                            <div className="msg-receipt-row">
+                              <CheckCheck className="h-3.5 w-3.5" />
+                              <span>Đã nhận</span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="msg-receipt-row">
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Đã gửi</span>
+                          </div>
+                        );
+                      }
+
+                      if (!mine && seenBy.length === 0) {
+                        return null;
+                      }
+
+                      const visibleSeen = seenBy.slice(0, 4);
+                      const extraSeen = seenBy.length - visibleSeen.length;
+                      const groupLabel =
+                        seenBy.length > 0
+                          ? seenBy.length <= 2
+                            ? `Đã xem bởi ${seenBy
+                                .map((mb) => shortSenderName(mb.nickname?.trim() || mb.displayName))
+                                .join(", ")}`
+                            : `${seenBy.length} người đã xem`
+                          : deliveredOnly.length > 0
+                            ? `Đã nhận (${deliveredOnly.length})`
+                            : "Đã gửi";
+
+                      return (
+                        <div className="msg-receipt-wrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="msg-receipt-row">
+                            <button
+                              type="button"
+                              className="msg-receipt-trigger"
+                              title="Xem chi tiết trạng thái tin nhắn"
+                              onClick={() => setReceiptPopoverOpen((v) => !v)}
+                            >
+                              {seenBy.length > 0 ? (
+                                <span className="seen-avatar-stack">
+                                  {visibleSeen.map((mb) => (
+                                    <span
+                                      key={mb.userId}
+                                      className={`seen-mini-avatar ${avatarToneClass(mb.userId)}`}
+                                    >
+                                      {renderAvatarContent(mb.userId, mb.displayName, mb.avatarObjectKey)}
+                                    </span>
+                                  ))}
+                                  {extraSeen > 0 && <span className="seen-mini-more">+{extraSeen}</span>}
+                                </span>
+                              ) : deliveredOnly.length > 0 ? (
+                                <CheckCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              <span>{groupLabel}</span>
+                            </button>
+                          </div>
+
+                          {receiptPopoverOpen && (
+                            <div className="receipt-popover">
+                              {seenBy.length > 0 && (
+                                <div className="receipt-pop-section">
+                                  <div className="receipt-pop-title">Đã xem ({seenBy.length})</div>
+                                  {seenBy.map((mb) => (
+                                    <div key={mb.userId} className="receipt-pop-row">
+                                      <div className="receipt-pop-user">
+                                        <span className={`seen-mini-avatar ${avatarToneClass(mb.userId)}`}>
+                                          {renderAvatarContent(mb.userId, mb.displayName, mb.avatarObjectKey)}
+                                        </span>
+                                        <span className="truncate font-medium">
+                                          {mb.nickname?.trim() || mb.displayName}
+                                        </span>
+                                      </div>
+                                      <span className="receipt-pop-time">{formatTimeShort(mb.lastReadAt)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {deliveredOnly.length > 0 && (
+                                <div className="receipt-pop-section">
+                                  <div className="receipt-pop-title">Đã nhận ({deliveredOnly.length})</div>
+                                  {deliveredOnly.map((mb) => (
+                                    <div key={mb.userId} className="receipt-pop-row">
+                                      <div className="receipt-pop-user">
+                                        <span className={`seen-mini-avatar ${avatarToneClass(mb.userId)}`}>
+                                          {renderAvatarContent(mb.userId, mb.displayName, mb.avatarObjectKey)}
+                                        </span>
+                                        <span className="truncate font-medium">
+                                          {mb.nickname?.trim() || mb.displayName}
+                                        </span>
+                                      </div>
+                                      <span className="receipt-pop-time">
+                                        {formatTimeShort(mb.lastDeliveredAt)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {unseen.length > 0 && (
+                                <div className="receipt-pop-section">
+                                  <div className="receipt-pop-title">Chưa nhận ({unseen.length})</div>
+                                  {unseen.map((mb) => (
+                                    <div key={mb.userId} className="receipt-pop-row">
+                                      <div className="receipt-pop-user">
+                                        <span className={`seen-mini-avatar ${avatarToneClass(mb.userId)}`}>
+                                          {renderAvatarContent(mb.userId, mb.displayName, mb.avatarObjectKey)}
+                                        </span>
+                                        <span className="truncate" style={{ color: "var(--text-secondary)" }}>
+                                          {mb.nickname?.trim() || mb.displayName}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
+              {selectedRoom && activeTypersInSelectedRoom.length > 0 && (() => {
+                const firstUid = activeTypersInSelectedRoom[0];
+                const typerMember = roomMembers.find((mb) => mb.userId === firstUid);
+                const typerRealName =
+                  typerMember?.displayName || userDirectory[firstUid]?.displayName || "Thành viên";
+                const typerAvatar =
+                  typerMember?.avatarObjectKey || userDirectory[firstUid]?.avatarObjectKey || null;
+                const label =
+                  isGroupRoom
+                    ? activeTypersInSelectedRoom.length > 1
+                      ? `${activeTypersInSelectedRoom.length} người đang soạn tin...`
+                      : `${typerMember?.nickname?.trim() || typerRealName} đang soạn tin...`
+                    : null;
+                return (
+                  <div className="msg-group them msg-pop">
+                    <div className={`msg-avatar ${avatarToneClass(firstUid)}`}>
+                      {renderAvatarContent(firstUid, typerRealName, typerAvatar)}
+                    </div>
+                    <div className="msg-stack">
+                      {label && <span className={`sender-name ${senderToneClass(firstUid)}`}>{label}</span>}
+                      <div className="bubble them typing-bubble" aria-label="Đang soạn tin">
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
               <div ref={feedEndRef} />
             </div>
           )}
@@ -3182,12 +3812,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               )}
 
               <form onSubmit={(e) => void handleSendText(e)} className="floating-composer">
-                {!newMsgOpen && messages.length > 4 && (
+                {!newMsgOpen && showScrollDown && (
                   <button
                     type="button"
                     className="scroll-down-btn"
                     title="Cuộn xuống tin mới nhất"
-                    onClick={() => feedEndRef.current?.scrollIntoView({ behavior: "smooth" })}
+                    onClick={() => {
+                      feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                      setShowScrollDown(false);
+                    }}
                   >
                     <ArrowDown className="h-4 w-4" />
                   </button>
@@ -3253,7 +3886,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     type="text"
                     placeholder={mediaDisabled ? "Chỉ nhắn chữ (đang hạn chế media)..." : "Tin nhắn..."}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => handleComposerTextChange(e.target.value)}
                     disabled={!selectedRoom && !newMsgOpen}
                   />
                 </div>

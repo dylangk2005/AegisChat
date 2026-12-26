@@ -87,6 +87,22 @@ class AegisStompService {
       body: JSON.stringify({ roomId, isTyping })
     });
   }
+
+  sendDelivered(roomId: string): void {
+    if (!this.client?.connected) return;
+    this.client.publish({
+      destination: "/app/chat.delivered",
+      body: JSON.stringify({ roomId })
+    });
+  }
+
+  sendRead(roomId: string): void {
+    if (!this.client?.connected) return;
+    this.client.publish({
+      destination: "/app/chat.read",
+      body: JSON.stringify({ roomId })
+    });
+  }
 }
 
 export const stompService = new AegisStompService();

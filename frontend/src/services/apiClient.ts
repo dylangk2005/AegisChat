@@ -213,6 +213,14 @@ export const apiClient = {
     request<ChatRoom>(`/api/v1/rooms/${roomId}/avatar`, {
       method: "DELETE"
     }),
+  markRoomRead: (roomId: string) =>
+    request<void>(`/api/v1/rooms/${roomId}/read`, {
+      method: "POST"
+    }),
+  ackDeliveredAll: () =>
+    request<void>("/api/v1/rooms/ack-delivered", {
+      method: "POST"
+    }),
   updateMemberNickname: (roomId: string, targetUserId: string, nickname: string) =>
     request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members/${targetUserId}/nickname`, {
       method: "PATCH",

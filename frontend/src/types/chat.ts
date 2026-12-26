@@ -64,6 +64,13 @@ export interface ChatRoom {
   createdBy: string;
   createdAt?: string | null;
   lastMessageAt?: string | null;
+  lastMessagePreview?: string | null;
+  lastMessageSenderId?: string | null;
+  lastMessageSenderName?: string | null;
+  lastMessageType?: "TEXT" | "IMAGE" | "VIDEO" | "SYSTEM_NOTICE" | null;
+  lastMessageStatus?: string | null;
+  peerMaxDeliveredAt?: string | null;
+  peerMaxReadAt?: string | null;
   peerUserId?: string | null;
 }
 
@@ -75,4 +82,6 @@ export interface RoomMemberProfile {
   avatarObjectKey?: string | null;
   memberRole: "OWNER" | "MEMBER";
   joinedAt?: string | null;
+  lastDeliveredAt?: string | null;
+  lastReadAt?: string | null;
 }
