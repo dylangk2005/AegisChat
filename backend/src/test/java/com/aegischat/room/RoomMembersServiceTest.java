@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aegischat.auth.AvatarService;
 import com.aegischat.auth.UserRepository;
 import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
 import com.aegischat.common.entity.ChatRoomEntity;
@@ -36,6 +37,7 @@ class RoomMembersServiceTest {
     private RoomMemberRepository roomMemberRepository;
     private FriendshipRepository friendshipRepository;
     private UserRepository userRepository;
+    private AvatarService avatarService;
     private RoomService service;
 
     private final UUID groupId = UUID.fromString("22222222-2222-4222-8222-000000000001");
@@ -53,11 +55,12 @@ class RoomMembersServiceTest {
         userRepository = mock(UserRepository.class);
         ChatMessageRepository chatMessageRepository = mock(ChatMessageRepository.class);
         MediaAccessFilterService mediaAccessFilterService = mock(MediaAccessFilterService.class);
+        avatarService = mock(AvatarService.class);
         RoomMapper roomMapper = Mappers.getMapper(RoomMapper.class);
 
         service = new RoomService(
                 chatRoomRepository, roomMemberRepository, chatMessageRepository,
-                friendshipRepository, userRepository, mediaAccessFilterService, roomMapper
+                friendshipRepository, userRepository, mediaAccessFilterService, avatarService, roomMapper
         );
     }
 
@@ -212,6 +215,43 @@ class RoomMembersServiceTest {
         assertThat(earlyTam.getMemberRole()).isEqualTo(MemberRole.OWNER);
         assertThat(lateLinh.getMemberRole()).isEqualTo(MemberRole.MEMBER);
         verify(roomMemberRepository).save(earlyTam);
+    }
+
+    @Test
+    void updateRoomMetadata_validatesNameAndThemeAndPersists() {
+        ChatRoomEntity group = ChatRoomEntity.builder().id(groupId).roomType(RoomType.GROUP).name("Old").themeColor("#2563EB").build();
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId)).thenReturn(Optional.of(member(groupId, haiId, MemberRole.OWNER)));
+        when(chatRoomRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(chatRoomRepository.save(any(ChatRoomEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> service.updateRoomMetadata(groupId, haiId, "<b>bad</b>", null))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        assertThatThrownBy(() -> service.updateRoomMetadata(groupId, haiId, null, "not-a-color"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        var updated = service.updateRoomMetadata(groupId, haiId, "Nhóm Mới", "#0D9488");
+        assertThat(updated.name()).isEqualTo("Nhóm Mới");
+        assertThat(updated.themeColor()).isEqualTo("#0D9488");
+    }
+
+    @Test
+    void updateMemberNickname_setsAndClearsNickname() {
+        RoomMemberEntity memberTam = member(groupId, tamId, MemberRole.MEMBER);
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId)).thenReturn(Optional.of(member(groupId, haiId, MemberRole.OWNER)));
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, tamId)).thenReturn(Optional.of(memberTam));
+        when(roomMemberRepository.findByRoomId(groupId)).thenReturn(List.of(memberTam));
+        when(userRepository.findAllById(any())).thenReturn(List.of(user(tamId, "tam", "Nguyễn Hoài Tâm")));
+
+        var setRes = service.updateMemberNickname(groupId, haiId, tamId, "Tâm Vision");
+        assertThat(setRes.getFirst().nickname()).isEqualTo("Tâm Vision");
+
+        var clearRes = service.updateMemberNickname(groupId, haiId, tamId, "   ");
+        assertThat(clearRes.getFirst().nickname()).isNull();
     }
 
     private static RoomMemberEntity member(UUID roomId, UUID userId, MemberRole role) {

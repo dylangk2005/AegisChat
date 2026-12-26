@@ -1,5 +1,6 @@
 package com.aegischat.room;
 
+import com.aegischat.auth.AvatarService;
 import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberDto;
@@ -10,11 +11,15 @@ import com.aegischat.common.mapper.RoomMapper;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * REST Controller quản lý danh sách phòng chat, lịch sử tin nhắn đã lọc theo quyền và trạng thái thư mục thành viên.
@@ -34,6 +39,10 @@ public class RoomController {
     public record AddMembersRequest(List<UUID> memberIds) {}
 
     public record TransferOwnerRequest(UUID newOwnerId) {}
+
+    public record UpdateRoomRequest(String name, String themeColor) {}
+
+    public record UpdateNicknameRequest(String nickname) {}
 
     /** Liệt kê phòng chat theo thư mục ({@code INBOX}, {@code REQUEST}, {@code ARCHIVED}, {@code RESTRICTED}). */
     @GetMapping
@@ -101,6 +110,56 @@ public class RoomController {
             @RequestBody TransferOwnerRequest req
     ) {
         return ResponseEntity.ok(roomService.transferGroupOwner(roomId, claims.userId(), req.newOwnerId()));
+    }
+
+    /** Cập nhật tên nhóm và/hoặc màu chủ đề đoạn chat. */
+    @PatchMapping("/{roomId}")
+    public ResponseEntity<ChatRoomDto> updateRoom(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @RequestBody UpdateRoomRequest req
+    ) {
+        return ResponseEntity.ok(roomService.updateRoomMetadata(roomId, claims.userId(), req.name(), req.themeColor()));
+    }
+
+    /** Tải ảnh nhóm mới sau khi kiểm duyệt AI đạt SAFE. */
+    @PostMapping(value = "/{roomId}/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ChatRoomDto> uploadGroupAvatar(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @RequestPart("file") MultipartFile file
+    ) {
+        return ResponseEntity.ok(roomService.uploadGroupAvatar(roomId, claims.userId(), file));
+    }
+
+    /** Xóa ảnh nhóm để quay về avatar ghép động. */
+    @DeleteMapping("/{roomId}/avatar")
+    public ResponseEntity<ChatRoomDto> deleteGroupAvatar(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        return ResponseEntity.ok(roomService.deleteGroupAvatar(roomId, claims.userId()));
+    }
+
+    /** Phục vụ ảnh nhóm SAFE trực tiếp cho thẻ {@code <img>}. */
+    @GetMapping("/{roomId}/avatar")
+    public ResponseEntity<byte[]> getGroupAvatar(@PathVariable UUID roomId) {
+        AvatarService.AvatarBinary binary = roomService.loadGroupAvatar(roomId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(binary.contentType()))
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePublic())
+                .body(binary.bytes());
+    }
+
+    /** Đặt hoặc xóa biệt danh thành viên trong đoạn chat. */
+    @PatchMapping("/{roomId}/members/{targetUserId}/nickname")
+    public ResponseEntity<List<RoomMemberProfileDto>> updateNickname(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @PathVariable UUID targetUserId,
+            @RequestBody UpdateNicknameRequest req
+    ) {
+        return ResponseEntity.ok(roomService.updateMemberNickname(roomId, claims.userId(), targetUserId, req.nickname()));
     }
 
     /** Rời phòng nhóm thật (tự động chuyển quyền nếu Trưởng phòng rời đi). */

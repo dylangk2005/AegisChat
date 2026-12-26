@@ -1,5 +1,6 @@
 package com.aegischat.room;
 
+import com.aegischat.auth.AvatarService;
 import com.aegischat.auth.UserRepository;
 import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.dto.ChatMessageViewDto;
@@ -28,6 +29,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Nghiệp vụ phòng chat (DIRECT/GROUP), lưu tin nhắn văn bản vào MongoDB và lọc lịch sử theo quyền người xem.
@@ -48,6 +50,7 @@ public class RoomService {
     private final FriendshipRepository friendshipRepository;
     private final UserRepository userRepository;
     private final MediaAccessFilterService mediaAccessFilterService;
+    private final AvatarService avatarService;
     private final RoomMapper roomMapper;
 
     /** Liệt kê danh sách phòng thuộc thư mục cá nhân của người dùng. */
@@ -242,6 +245,7 @@ public class RoomService {
                             u.getId(),
                             u.getUsername(),
                             u.getDisplayName(),
+                            m.getNickname(),
                             u.getAvatarObjectKey(),
                             m.getMemberRole(),
                             m.getJoinedAt()
@@ -366,6 +370,104 @@ public class RoomService {
                         roomMemberRepository.save(nextOwner);
                     });
         }
+    }
+
+    /** Cập nhật tên nhóm (chỉ GROUP) và/hoặc màu chủ đề đoạn chat. */
+    @Transactional
+    public ChatRoomDto updateRoomMetadata(UUID roomId, UUID actorId, String rawName, String rawThemeColor) {
+        assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+
+        if (rawName != null) {
+            if (room.getRoomType() != RoomType.GROUP) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể đổi tên phòng nhóm.");
+            }
+            String clean = rawName.trim();
+            if (clean.length() < 2 || clean.length() > 80) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Tên nhóm phải từ 2 đến 80 ký tự.");
+            }
+            if (clean.contains("<") || clean.contains(">")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Tên nhóm không được chứa ký tự '<' hoặc '>'.");
+            }
+            room.setName(clean);
+        }
+
+        if (rawThemeColor != null && !rawThemeColor.isBlank()) {
+            String hex = rawThemeColor.trim();
+            if (!hex.matches("^#[0-9A-Fa-f]{6}$")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Mã màu chủ đề không hợp lệ.");
+            }
+            room.setThemeColor(hex);
+        }
+
+        ChatRoomEntity saved = chatRoomRepository.save(room);
+        return toRoomDtoForViewer(saved, actorId);
+    }
+
+    /** Tải ảnh nhóm mới (qua kiểm duyệt AI đồng bộ đạt SAFE). */
+    @Transactional
+    public ChatRoomDto uploadGroupAvatar(UUID roomId, UUID actorId, MultipartFile file) {
+        assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể đặt ảnh cho phòng nhóm.");
+        }
+        AvatarService.ValidatedImage image = avatarService.validateAndModerate(file);
+        String objectName = "room-avatars/" + roomId + "/" + UUID.randomUUID() + "." + image.extension();
+        String fullKey = avatarService.putImageObject(objectName, image);
+
+        String oldKey = room.getAvatarObjectKey();
+        room.setAvatarObjectKey(fullKey);
+        ChatRoomEntity saved = chatRoomRepository.save(room);
+        avatarService.removeObjectSafely(oldKey, "/room-avatars/");
+        return toRoomDtoForViewer(saved, actorId);
+    }
+
+    /** Xóa ảnh nhóm để quay về avatar ghép thành viên động. */
+    @Transactional
+    public ChatRoomDto deleteGroupAvatar(UUID roomId, UUID actorId) {
+        assertRoomMember(roomId, actorId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+        if (room.getRoomType() != RoomType.GROUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+        }
+        String oldKey = room.getAvatarObjectKey();
+        room.setAvatarObjectKey(null);
+        ChatRoomEntity saved = chatRoomRepository.save(room);
+        avatarService.removeObjectSafely(oldKey, "/room-avatars/");
+        return toRoomDtoForViewer(saved, actorId);
+    }
+
+    /** Đọc byte ảnh nhóm SAFE từ MinIO. */
+    public AvatarService.AvatarBinary loadGroupAvatar(UUID roomId) {
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Avatar not found."));
+        return avatarService.loadImageObject(room.getAvatarObjectKey());
+    }
+
+    /** Đặt hoặc xóa biệt danh của một thành viên trong đoạn chat. */
+    @Transactional
+    public List<RoomMemberProfileDto> updateMemberNickname(UUID roomId, UUID actorId, UUID targetUserId, String rawNickname) {
+        assertRoomMember(roomId, actorId);
+        RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, targetUserId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong đoạn chat."));
+        String clean = rawNickname == null ? "" : rawNickname.trim();
+        if (clean.isEmpty()) {
+            target.setNickname(null);
+        } else {
+            if (clean.length() > 40) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Biệt danh tối đa 40 ký tự.");
+            }
+            if (clean.contains("<") || clean.contains(">")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Biệt danh không được chứa ký tự '<' hoặc '>'.");
+            }
+            target.setNickname(clean);
+        }
+        roomMemberRepository.save(target);
+        return listRoomMembers(roomId, actorId);
     }
 
     @Transactional

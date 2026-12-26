@@ -48,6 +48,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/**", "/ws/**", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/*/avatar").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rooms/*/avatar").permitAll()
                         .requestMatchers("/api/v1/super-admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .anyRequest().authenticated()

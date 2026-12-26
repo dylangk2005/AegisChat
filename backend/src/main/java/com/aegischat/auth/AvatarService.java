@@ -42,7 +42,7 @@ public class AvatarService {
 
     public record AvatarBinary(byte[] bytes, String contentType) {}
 
-    private record ImageFormat(String extension, String contentType) {}
+    public record ValidatedImage(byte[] bytes, String extension, String contentType) {}
 
     private final UserRepository userRepository;
     private final UserMapper userMapper;
@@ -85,14 +85,13 @@ public class AvatarService {
         this.internalApiKey = internalApiKey;
     }
 
-    /** Tải lên ảnh đại diện mới sau khi kiểm tra định dạng thật và kiểm duyệt AI đồng bộ. */
-    @Transactional
-    public UserProfileDto uploadAvatar(UUID userId, MultipartFile file) {
+    /** Kiểm tra kích thước (&le; 5 MB), magic bytes (JPG/PNG/WebP) và kiểm duyệt AI đồng bộ (fail-closed). */
+    public ValidatedImage validateAndModerate(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn một tệp ảnh hợp lệ.");
         }
         if (file.getSize() > MAX_AVATAR_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Ảnh đại diện không được vượt quá 5 MB.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ảnh không được vượt quá 5 MB.");
         }
 
         byte[] bytes;
@@ -102,37 +101,82 @@ public class AvatarService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Không thể đọc dữ liệu ảnh tải lên.");
         }
 
-        ImageFormat format = detectFormat(bytes);
-        if (format == null) {
+        ValidatedImage detected = detectFormat(bytes);
+        if (detected == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.");
         }
 
-        // [SECURITY] Fail-closed: chỉ cho lưu avatar khi AI xác nhận SAFE
+        // [SECURITY] Fail-closed: chỉ cho lưu ảnh khi AI xác nhận SAFE
         moderateSynchronously(bytes);
+        return detected;
+    }
 
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
-
-        String objectName = "avatars/" + userId + "/" + UUID.randomUUID() + "." + format.extension();
+    /** Tải byte ảnh đã duyệt SAFE lên MinIO và trả về khóa {@code bucket/objectName}. */
+    public String putImageObject(String objectName, ValidatedImage image) {
         try {
             minioClient.putObject(
                     PutObjectArgs.builder()
                             .bucket(rawBucket)
                             .object(objectName)
-                            .stream(new ByteArrayInputStream(bytes), bytes.length, -1)
-                            .contentType(format.contentType())
+                            .stream(new ByteArrayInputStream(image.bytes()), image.bytes().length, -1)
+                            .contentType(image.contentType())
                             .build()
             );
+            return rawBucket + "/" + objectName;
         } catch (Exception ex) {
-            log.error("Failed to upload avatar to MinIO for user {}", userId, ex);
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu ảnh đại diện lên kho lưu trữ.");
+            log.error("Failed to upload image {} to MinIO", objectName, ex);
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu ảnh lên kho lưu trữ.");
         }
+    }
+
+    /** Xóa an toàn object ảnh cũ trên MinIO (chỉ xóa khi khớp prefix subpath bắt buộc). */
+    public void removeObjectSafely(String oldKey, String requiredSubpath) {
+        if (oldKey == null || !oldKey.contains(requiredSubpath)) {
+            return;
+        }
+        String objectName = stripBucketPrefix(oldKey);
+        try {
+            minioClient.removeObject(
+                    RemoveObjectArgs.builder().bucket(rawBucket).object(objectName).build()
+            );
+        } catch (Exception ex) {
+            log.warn("Could not remove old image object {}: {}", objectName, ex.getMessage());
+        }
+    }
+
+    /** Đọc byte ảnh đã duyệt SAFE từ MinIO để phục vụ trực tiếp cho thẻ {@code <img>}. */
+    public AvatarBinary loadImageObject(String key) {
+        if (key == null || key.isBlank()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
+        }
+        String objectName = stripBucketPrefix(key);
+        try (InputStream in = minioClient.getObject(
+                GetObjectArgs.builder().bucket(rawBucket).object(objectName).build()
+        )) {
+            byte[] bytes = in.readAllBytes();
+            return new AvatarBinary(bytes, inferContentType(objectName));
+        } catch (Exception ex) {
+            log.warn("Failed to load image {} from MinIO: {}", objectName, ex.getMessage());
+            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
+        }
+    }
+
+    /** Tải lên ảnh đại diện mới sau khi kiểm tra định dạng thật và kiểm duyệt AI đồng bộ. */
+    @Transactional
+    public UserProfileDto uploadAvatar(UUID userId, MultipartFile file) {
+        ValidatedImage image = validateAndModerate(file);
+
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+
+        String objectName = "avatars/" + userId + "/" + UUID.randomUUID() + "." + image.extension();
+        String fullKey = putImageObject(objectName, image);
 
         String oldKey = user.getAvatarObjectKey();
-        user.setAvatarObjectKey(rawBucket + "/" + objectName);
+        user.setAvatarObjectKey(fullKey);
         UserEntity saved = userRepository.save(user);
 
-        deleteOldAvatarSafely(oldKey);
+        removeObjectSafely(oldKey, "/avatars/");
         return userMapper.toProfileDto(saved);
     }
 
@@ -146,7 +190,7 @@ public class AvatarService {
         user.setAvatarObjectKey(null);
         UserEntity saved = userRepository.save(user);
 
-        deleteOldAvatarSafely(oldKey);
+        removeObjectSafely(oldKey, "/avatars/");
         return userMapper.toProfileDto(saved);
     }
 
@@ -154,21 +198,7 @@ public class AvatarService {
     public AvatarBinary loadAvatar(UUID userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Avatar not found."));
-        String key = user.getAvatarObjectKey();
-        if (key == null || key.isBlank()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
-        }
-
-        String objectName = stripBucketPrefix(key);
-        try (InputStream in = minioClient.getObject(
-                GetObjectArgs.builder().bucket(rawBucket).object(objectName).build()
-        )) {
-            byte[] bytes = in.readAllBytes();
-            return new AvatarBinary(bytes, inferContentType(objectName));
-        } catch (Exception ex) {
-            log.warn("Failed to load avatar {} from MinIO for user {}: {}", objectName, userId, ex.getMessage());
-            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
-        }
+        return loadImageObject(user.getAvatarObjectKey());
     }
 
     @SuppressWarnings("unchecked")
@@ -227,12 +257,12 @@ public class AvatarService {
         return "image/jpeg";
     }
 
-    private static ImageFormat detectFormat(byte[] bytes) {
+    private static ValidatedImage detectFormat(byte[] bytes) {
         if (bytes.length >= 3
                 && (bytes[0] & 0xFF) == 0xFF
                 && (bytes[1] & 0xFF) == 0xD8
                 && (bytes[2] & 0xFF) == 0xFF) {
-            return new ImageFormat("jpg", "image/jpeg");
+            return new ValidatedImage(bytes, "jpg", "image/jpeg");
         }
         if (bytes.length >= 8
                 && (bytes[0] & 0xFF) == 0x89
@@ -243,12 +273,12 @@ public class AvatarService {
                 && bytes[5] == 0x0A
                 && bytes[6] == 0x1A
                 && bytes[7] == 0x0A) {
-            return new ImageFormat("png", "image/png");
+            return new ValidatedImage(bytes, "png", "image/png");
         }
         if (bytes.length >= 12
                 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
                 && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
-            return new ImageFormat("webp", "image/webp");
+            return new ValidatedImage(bytes, "webp", "image/webp");
         }
         return null;
     }

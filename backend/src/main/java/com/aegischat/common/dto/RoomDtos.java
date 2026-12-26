@@ -42,6 +42,7 @@ public final class RoomDtos {
             UUID userId,
             String username,
             String displayName,
+            String nickname,
             String avatarObjectKey,
             MemberRole memberRole,
             Instant joinedAt
