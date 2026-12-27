@@ -450,7 +450,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     targetName: string;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const initialAutoSelectDoneRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     room: ChatRoom;
     folder: FolderStatus;
@@ -671,13 +670,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setSentRequestIds(new Set(outReqs.map((r) => r.addresseeId)));
     mergeDirectory(allUsers);
     setDiscoverUsers(allUsers);
-    if (!initialAutoSelectDoneRef.current) {
-      initialAutoSelectDoneRef.current = true;
-      if (!selectedRoom && inbox.length > 0) {
-        setSelectedRoom(inbox[0]);
-        setSelectedRoomFolder("INBOX");
-      }
-    }
     if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
       apiClient
         .listTickets()
@@ -779,6 +771,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       selectedRoomFolder !== "RESTRICTED" &&
       document.visibilityState === "visible"
     ) {
+      const clearUnreadLocal = (prev: ChatRoom[]) =>
+        prev.some((x) => x.id === selectedRoom.id && ((x.unreadCount ?? 0) > 0 || x.markedUnread))
+          ? prev.map((x) =>
+              x.id === selectedRoom.id ? { ...x, unreadCount: 0, markedUnread: false } : x
+            )
+          : prev;
+      setRooms(clearUnreadLocal);
+      setArchivedRooms(clearUnreadLocal);
+      setFolderRooms(clearUnreadLocal);
       void apiClient.markRoomRead(selectedRoom.id).catch(() => undefined);
       stompService.sendRead(selectedRoom.id);
     }
@@ -1056,6 +1057,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           (!selectedRoom || eventRoomId !== selectedRoom.id)
         ) {
           setUnreadRoomIds((prev) => new Set(prev).add(eventRoomId));
+          if (eventType === "NEW_MESSAGE_TEXT") {
+            const bumpUnread = (prev: ChatRoom[]) =>
+              prev.some((x) => x.id === eventRoomId)
+                ? prev.map((x) =>
+                    x.id === eventRoomId
+                      ? { ...x, unreadCount: (x.unreadCount ?? 0) + 1 }
+                      : x
+                  )
+                : prev;
+            setRooms(bumpUnread);
+            setRequestRooms(bumpUnread);
+            setArchivedRooms(bumpUnread);
+            setRestrictedRooms(bumpUnread);
+          }
         }
       });
       unsubTrustAlerts = stompService.subscribe("/user/queue/moderation-alerts", (payload) => {
@@ -1283,14 +1298,47 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     }
   };
 
-  const handleToggleUnreadRoom = (room: ChatRoom) => {
+  const getRoomUnreadCount = (r: ChatRoom): number => Math.max(0, r.unreadCount ?? 0);
+
+  const isRoomUnread = (r: ChatRoom): boolean =>
+    getRoomUnreadCount(r) > 0 || Boolean(r.markedUnread) || unreadRoomIds.has(r.id);
+
+  const handleToggleUnreadRoom = async (room: ChatRoom) => {
     setContextMenu(null);
+    const nextUnread = !isRoomUnread(room);
+    const applyLocal = (prev: ChatRoom[]) =>
+      prev.some((x) => x.id === room.id)
+        ? prev.map((x) =>
+            x.id === room.id
+              ? { ...x, markedUnread: nextUnread, unreadCount: nextUnread ? x.unreadCount ?? 0 : 0 }
+              : x
+          )
+        : prev;
+    setRooms(applyLocal);
+    setRequestRooms(applyLocal);
+    setArchivedRooms(applyLocal);
+    setRestrictedRooms(applyLocal);
+    setFolderRooms(applyLocal);
     setUnreadRoomIds((prev) => {
       const next = new Set(prev);
-      if (next.has(room.id)) next.delete(room.id);
-      else next.add(room.id);
+      if (nextUnread) next.add(room.id);
+      else next.delete(room.id);
       return next;
     });
+    if (nextUnread && selectedRoom?.id === room.id) {
+      handleCloseActiveRoom();
+    }
+    try {
+      await apiClient.updateMemberState(room.id, undefined, undefined, undefined, nextUnread);
+      void refreshRoomLists().catch(() => undefined);
+    } catch (err) {
+      showZoneNotice(
+        "left",
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái đọc.",
+        "error"
+      );
+      void refreshRoomLists().catch(() => undefined);
+    }
   };
 
   const handleMoveRoomFolder = async (
@@ -1848,9 +1896,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const isAdminRole = user.role === "ADMIN" || user.role === "SUPER_ADMIN";
   const isNarrow = windowWidth < 1200;
 
+  const totalUnreadRooms = useMemo(
+    () => rooms.filter((r) => isRoomUnread(r)).length,
+    [rooms, unreadRoomIds]
+  );
+
   const visibleRooms = rooms.filter((r) => {
     if (chatTab === "group" && r.roomType !== "GROUP") return false;
-    if (chatTab === "unread" && !unreadRoomIds.has(r.id)) return false;
+    if (chatTab === "unread" && !isRoomUnread(r)) return false;
     const q = roomSearch.trim().toLowerCase();
     return !q || (r.name || "Trò chuyện 1-1").toLowerCase().includes(q);
   });
@@ -2197,6 +2250,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               onClick={() => setChatTab("unread")}
             >
               Chưa đọc
+              {totalUnreadRooms > 0 && (
+                <span className="tab-badge">{totalUnreadRooms > 99 ? "99+" : totalUnreadRooms}</span>
+              )}
             </button>
             <button
               type="button"
@@ -2274,18 +2330,19 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               visibleRooms.map((r) => {
                 const active = !newMsgOpen && selectedRoom?.id === r.id;
                 const title = r.name || "Trò chuyện 1-1";
-                const isUnread = unreadRoomIds.has(r.id);
+                const unreadCount = getRoomUnreadCount(r);
+                const isUnread = !active && isRoomUnread(r);
                 const lastTime = formatSidebarTime(r.lastMessageAt || r.createdAt);
                 const isCtxOpen = contextMenu?.room.id === r.id;
                 return (
                   <div
                     key={r.id}
-                    className="chat-item-wrap"
+                    className={`chat-item-wrap ${isCtxOpen ? "ctx-open" : ""}`}
                     onContextMenu={(e) => openRoomContextMenu(e, r, "INBOX")}
                   >
                     <button
                       type="button"
-                      className={`chat-item ${active ? "active" : ""}`}
+                      className={`chat-item ${active ? "active" : ""} ${isUnread ? "unread" : ""} ${r.isMuted ? "muted-room" : ""}`}
                       onClick={() => handleSelectRoom(r, "INBOX")}
                     >
                       {r.roomType === "GROUP" ? (
@@ -2301,60 +2358,81 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1.5">
+                        <div className="chat-row-top">
                           <strong className="truncate text-[13.5px]">{title}</strong>
-                          <span className="chat-meta-icons">
-                            {r.pinnedAt && (
-                              <span title="Đã ghim" className="inline-flex">
-                                <Pin className="h-3 w-3" />
-                              </span>
-                            )}
-                            {r.isMuted && (
-                              <span title="Đã tắt thông báo" className="inline-flex">
-                                <BellOff className="h-3 w-3" />
-                              </span>
-                            )}
-                            {lastTime && <span className="chat-time">{lastTime}</span>}
-                          </span>
+                          {lastTime && <span className="chat-time">{lastTime}</span>}
                         </div>
                         {(() => {
                           const typerIds = Object.keys(typingByRoom[r.id] || {});
-                          if (typerIds.length > 0) {
-                            const firstName = userDirectory[typerIds[0]]?.displayName;
-                            const typingLabel =
-                              r.roomType === "GROUP" && firstName
-                                ? `${shortSenderName(firstName)} đang soạn tin...`
-                                : "Đang soạn tin...";
-                            return <div className="chat-sub typing">{typingLabel}</div>;
-                          }
-                          if (r.lastMessageSenderId === user.id && r.lastMessageAt) {
-                            const msgMs = new Date(r.lastMessageAt).getTime();
-                            const isSeen = Boolean(
-                              r.peerMaxReadAt && new Date(r.peerMaxReadAt).getTime() >= msgMs
-                            );
-                            const isDelivered = Boolean(
-                              r.peerMaxDeliveredAt && new Date(r.peerMaxDeliveredAt).getTime() >= msgMs
-                            );
-                            return (
-                              <div className="flex items-center justify-between gap-1">
+                          const isTyping = typerIds.length > 0;
+                          const firstName = isTyping ? userDirectory[typerIds[0]]?.displayName : null;
+                          const typingLabel =
+                            r.roomType === "GROUP" && firstName
+                              ? `${shortSenderName(firstName)} đang soạn tin...`
+                              : "Đang soạn tin...";
+                          const showOwnReceipt =
+                            !isTyping && !isUnread && r.lastMessageSenderId === user.id && Boolean(r.lastMessageAt);
+                          const msgMs = showOwnReceipt ? new Date(r.lastMessageAt!).getTime() : 0;
+                          const isSeen =
+                            showOwnReceipt &&
+                            Boolean(r.peerMaxReadAt && new Date(r.peerMaxReadAt).getTime() >= msgMs);
+                          const isDelivered =
+                            showOwnReceipt &&
+                            Boolean(r.peerMaxDeliveredAt && new Date(r.peerMaxDeliveredAt).getTime() >= msgMs);
+
+                          return (
+                            <div className="chat-row-bottom">
+                              {isTyping ? (
+                                <div className="chat-sub typing flex-1 min-w-0">{typingLabel}</div>
+                              ) : (
                                 <div className="chat-sub flex-1 min-w-0">{formatRoomSubtitle(r)}</div>
-                                <span
-                                  className={`sidebar-receipt ${isSeen ? "seen" : ""}`}
-                                  title={isSeen ? "Đã xem" : isDelivered ? "Đã nhận" : "Đã gửi"}
-                                >
-                                  {isSeen || isDelivered ? (
-                                    <CheckCheck className="h-3.5 w-3.5" />
+                              )}
+                              {(r.pinnedAt || r.isMuted || isUnread || showOwnReceipt) && (
+                                <span className="chat-row-badges">
+                                  {r.pinnedAt && (
+                                    <span title="Đã ghim" className="chat-pin-icon">
+                                      <Pin className="h-3.5 w-3.5" strokeWidth={2.2} />
+                                    </span>
+                                  )}
+                                  {r.isMuted && (
+                                    <span title="Đã tắt thông báo" className="chat-muted-icon">
+                                      <BellOff className="h-[15px] w-[15px]" strokeWidth={2.25} />
+                                    </span>
+                                  )}
+                                  {isUnread ? (
+                                    unreadCount >= 2 ? (
+                                      <span
+                                        className={`unread-pill ${r.isMuted ? "muted" : ""}`}
+                                        title={`${unreadCount} tin nhắn chưa đọc`}
+                                      >
+                                        {unreadCount > 9 ? "9+" : unreadCount}
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className={`unread-dot ${r.isMuted ? "muted" : ""}`}
+                                        title={unreadCount === 1 ? "1 tin nhắn chưa đọc" : "Chưa đọc"}
+                                      />
+                                    )
                                   ) : (
-                                    <Check className="h-3.5 w-3.5" />
+                                    showOwnReceipt && (
+                                      <span
+                                        className={`sidebar-receipt ${isSeen ? "seen" : ""}`}
+                                        title={isSeen ? "Đã xem" : isDelivered ? "Đã nhận" : "Đã gửi"}
+                                      >
+                                        {isSeen || isDelivered ? (
+                                          <CheckCheck className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <Check className="h-3.5 w-3.5" />
+                                        )}
+                                      </span>
+                                    )
                                   )}
                                 </span>
-                              </div>
-                            );
-                          }
-                          return <div className="chat-sub">{formatRoomSubtitle(r)}</div>;
+                              )}
+                            </div>
+                          );
                         })()}
                       </div>
-                      {isUnread && <span className="pill-count">1</span>}
                     </button>
                     <button
                       type="button"
@@ -2650,10 +2728,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 Không có đoạn chat nào trong mục này.
               </p>
             ) : (
-              folderRooms.map((r) => (
+              folderRooms.map((r) => {
+                const folderUnreadCount = getRoomUnreadCount(r);
+                const folderIsUnread =
+                  selectedRoom?.id !== r.id && isRoomUnread(r);
+                return (
                 <div
                   key={r.id}
-                  className="chat-item"
+                  className={`chat-item ${folderIsUnread ? "unread" : ""} ${r.isMuted ? "muted-room" : ""}`}
                   onClick={() => handleSelectRoom(r, folderType)}
                   onContextMenu={(e) => openRoomContextMenu(e, r, folderType)}
                 >
@@ -2665,9 +2747,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="chat-row-top">
                       <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn 1-1"}</span>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {formatSidebarTime(r.lastMessageAt || r.createdAt) && (
                           <span className="chat-time">{formatSidebarTime(r.lastMessageAt || r.createdAt)}</span>
                         )}
@@ -2678,11 +2760,30 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         )}
                       </div>
                     </div>
-                    {Object.keys(typingByRoom[r.id] || {}).length > 0 ? (
-                      <div className="chat-sub typing">Đang soạn tin...</div>
-                    ) : (
-                      <div className="chat-sub">{formatRoomSubtitle(r)}</div>
-                    )}
+                    <div className="chat-row-bottom">
+                      {Object.keys(typingByRoom[r.id] || {}).length > 0 ? (
+                        <div className="chat-sub typing flex-1 min-w-0">Đang soạn tin...</div>
+                      ) : (
+                        <div className="chat-sub flex-1 min-w-0">{formatRoomSubtitle(r)}</div>
+                      )}
+                      {(r.isMuted || folderIsUnread) && (
+                        <span className="chat-row-badges">
+                          {r.isMuted && (
+                            <span title="Đã tắt thông báo" className="chat-muted-icon">
+                              <BellOff className="h-[15px] w-[15px]" strokeWidth={2.25} />
+                            </span>
+                          )}
+                          {folderIsUnread &&
+                            (folderUnreadCount >= 2 ? (
+                              <span className={`unread-pill ${r.isMuted ? "muted" : ""}`}>
+                                {folderUnreadCount > 9 ? "9+" : folderUnreadCount}
+                              </span>
+                            ) : (
+                              <span className={`unread-dot ${r.isMuted ? "muted" : ""}`} />
+                            ))}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {(folderType === "ARCHIVED" || folderType === "RESTRICTED") && (
                     <button
@@ -2701,7 +2802,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     </button>
                   )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -3656,7 +3758,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </svg>
                 </div>
                 <div className="chat-empty-title">
-                  {rooms.length > 0 ? "Chọn một cuộc trò chuyện" : "Chưa có cuộc trò chuyện nào"}
+                  {rooms.length > 0 ? "Chưa chọn đoạn chat nào" : "Chưa có cuộc trò chuyện nào"}
                 </div>
                 <p className="chat-empty-desc">
                   {rooms.length > 0
@@ -5214,14 +5316,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           <button
             type="button"
             className="ctx-menu-item"
-            onClick={() => handleToggleUnreadRoom(contextMenu.room)}
+            onClick={() => void handleToggleUnreadRoom(contextMenu.room)}
           >
-            {unreadRoomIds.has(contextMenu.room.id) ? (
+            {isRoomUnread(contextMenu.room) ? (
               <MailOpen className="h-4 w-4 shrink-0" />
             ) : (
               <Mail className="h-4 w-4 shrink-0" />
             )}
-            <span>{unreadRoomIds.has(contextMenu.room.id) ? "Đánh dấu đã đọc" : "Đánh dấu chưa đọc"}</span>
+            <span>{isRoomUnread(contextMenu.room) ? "Đánh dấu đã đọc" : "Đánh dấu chưa đọc"}</span>
           </button>
           <button
             type="button"

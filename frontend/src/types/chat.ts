@@ -73,6 +73,8 @@ export interface ChatRoom {
   peerMaxReadAt?: string | null;
   isMuted?: boolean;
   pinnedAt?: string | null;
+  unreadCount?: number;
+  markedUnread?: boolean;
   peerUserId?: string | null;
 }
 

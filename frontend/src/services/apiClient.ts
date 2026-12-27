@@ -171,10 +171,16 @@ export const apiClient = {
     }),
   listMessages: (roomId: string, size = 50) =>
     request<ChatMessageView[]>(`/api/v1/rooms/${roomId}/messages?size=${size}`),
-  updateMemberState: (roomId: string, folderStatus?: FolderStatus, isMuted?: boolean, isPinned?: boolean) =>
+  updateMemberState: (
+    roomId: string,
+    folderStatus?: FolderStatus,
+    isMuted?: boolean,
+    isPinned?: boolean,
+    markedUnread?: boolean
+  ) =>
     request<Record<string, unknown>>(`/api/v1/rooms/${roomId}/member-state`, {
       method: "PATCH",
-      body: JSON.stringify({ folderStatus, isMuted, isPinned })
+      body: JSON.stringify({ folderStatus, isMuted, isPinned, markedUnread })
     }),
   clearRoomHistory: (roomId: string) =>
     request<void>(`/api/v1/rooms/${roomId}/clear`, {
