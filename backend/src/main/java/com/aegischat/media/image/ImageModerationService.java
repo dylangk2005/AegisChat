@@ -9,6 +9,7 @@ import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.enums.MessageType;
 import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.config.RabbitMqConfig;
 import com.aegischat.room.ChatMessageRepository;
 import com.aegischat.room.RoomService;
@@ -86,23 +87,23 @@ public class ImageModerationService {
         // [Bước 1] [SECURITY] Xác minh thành viên phòng và quyền gửi media (trustScore >= 20)
         roomService.assertRoomMember(roomId, senderId);
         UserEntity sender = userRepository.findById(senderId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Sender not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người gửi."));
 
         if (sender.getTrustScore() < 20
                 || (sender.getMediaRestrictedUntil() != null && sender.getMediaRestrictedUntil().isAfter(Instant.now()))) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Media upload restricted for this account.");
+            throw new ApiException(ErrorCode.MEDIA_USER_RESTRICTED);
         }
 
         // [Bước 2] Kiểm tra định dạng JPEG/PNG/WEBP và kích thước <= 10MB
         if (file == null || file.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Image file is empty.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Tệp ảnh đang trống.");
         }
         if (file.getSize() > MAX_IMAGE_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Image exceeds 10MB limit.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Ảnh không được vượt quá 10 MB.");
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_MIME.contains(contentType.toLowerCase())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported image MIME type.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.");
         }
 
         // [Bước 3] Đọc byte gốc và tính SHA-256 (ai-service dùng để cache ảnh sạch, tránh hash va chạm)
@@ -110,7 +111,7 @@ public class ImageModerationService {
         try {
             bytes = file.getBytes();
         } catch (Exception ex) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot read image bytes.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Không thể đọc dữ liệu tệp ảnh.");
         }
         String sha256 = sha256Hex(bytes);
 
@@ -134,7 +135,7 @@ public class ImageModerationService {
                             .build()
             );
         } catch (Exception ex) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to upload image to MinIO.");
+            throw new ApiException(ErrorCode.EXT_STORAGE_UNAVAILABLE, "Không thể lưu ảnh lên kho lưu trữ.");
         }
 
         ChatMessageDocument doc = new ChatMessageDocument();

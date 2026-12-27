@@ -1,6 +1,7 @@
 package com.aegischat.media.image;
 
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
 import com.aegischat.media.video.VideoModerationService;
 import java.util.Map;
@@ -40,6 +41,6 @@ public class ImageUploadController {
             return ResponseEntity.status(HttpStatus.ACCEPTED)
                     .body(videoModerationService.uploadVideo(claims.userId(), roomId, file));
         }
-        throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported mediaType: " + mediaType);
+        throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Loại phương tiện không được hỗ trợ: " + mediaType);
     }
 }

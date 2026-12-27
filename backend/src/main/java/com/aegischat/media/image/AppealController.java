@@ -6,6 +6,7 @@ import com.aegischat.common.entity.ModerationTicketEntity;
 import com.aegischat.common.enums.TicketStatus;
 import com.aegischat.common.enums.TicketType;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
 import com.aegischat.room.ChatMessageRepository;
 import com.aegischat.room.RoomService;
@@ -49,13 +50,13 @@ public class AppealController {
     ) {
         // [Bước 1] Kiểm tra tin nhắn tồn tại và người gửi yêu cầu thuộc phòng chat
         ChatMessageDocument doc = chatMessageRepository.findById(msgId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Message not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_MESSAGE_NOT_FOUND));
         UUID roomId = UUID.fromString(doc.getRoomId());
         roomService.assertRoomMember(roomId, claims.userId());
 
         // [Bước 2] Chống spam tạo trùng nhiều phiếu cùng loại cho 1 tin nhắn
         if (ticketRepository.findByMongoMessageIdAndTicketType(msgId, req.ticketType()).isPresent()) {
-            throw new ApiException(HttpStatus.CONFLICT, "Appeal ticket already exists for this message.");
+            throw new ApiException(ErrorCode.ADMIN_TICKET_DUPLICATE);
         }
 
         // [Bước 3] Lưu ModerationTicket PENDING và đẩy cảnh báo real-time tới màn hình Admin
