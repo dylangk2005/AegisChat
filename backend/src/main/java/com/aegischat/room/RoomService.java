@@ -448,6 +448,21 @@ public class RoomService {
         return Optional.of(roomMemberRepository.save(member));
     }
 
+    /** Cấp đường link presigned MinIO gắn Content-Disposition: attachment để tải thẳng tệp media. */
+    @Transactional(readOnly = true)
+    public MediaAccessFilterService.DownloadLink getMessageDownloadLink(UUID roomId, String messageId, UUID viewerId) {
+        assertRoomMember(roomId, viewerId);
+        ChatMessageDocument doc = chatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn."));
+        if (!roomId.toString().equals(doc.getRoomId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn.");
+        }
+        UserEntity viewer = userRepository.findById(viewerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng."));
+        return mediaAccessFilterService.presignDownloadUrl(doc, viewer)
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Phương tiện này không khả dụng để tải xuống."));
+    }
+
     /** Cập nhật đồng thời mốc Đã nhận và Đã xem đơn điệu (bỏ qua âm thầm với phòng REQUEST / RESTRICTED). */
     @Transactional
     public Optional<RoomMemberEntity> markRead(UUID roomId, UUID userId) {

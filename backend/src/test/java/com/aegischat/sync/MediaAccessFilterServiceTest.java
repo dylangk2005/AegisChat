@@ -3,6 +3,7 @@ package com.aegischat.sync;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.dto.ChatMessageViewDto;
@@ -19,6 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -116,5 +118,39 @@ class MediaAccessFilterServiceTest {
         assertEquals(1, segs.size());
         assertEquals("http://localhost:19000/signed/item.webp", segs.get(0).get("gradcam_url"));
         assertEquals("http://localhost:19000/signed/item.webp", segs.get(0).get("evidence_frame_url"));
+    }
+
+    @Test
+    void presignDownloadUrlEnforcesPolicyAndAddsAttachmentHeader() throws Exception {
+        when(minioClient.getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class)))
+                .thenReturn("http://localhost:19000/raw-media/msg-1.jpg?response-content-disposition=attachment");
+
+        UserEntity adult = viewer(AccountType.ADULT, Role.USER);
+        UserEntity minor = viewer(AccountType.MINOR, Role.USER);
+
+        // Blocked / Pending / Minor+Blurred must be rejected
+        assertTrue(filterService.presignDownloadUrl(sampleDoc(ModerationStatus.BLOCKED), adult).isEmpty());
+        assertTrue(filterService.presignDownloadUrl(sampleDoc(ModerationStatus.OVERRIDDEN_BLOCKED), adult).isEmpty());
+        assertTrue(filterService.presignDownloadUrl(sampleDoc(ModerationStatus.PENDING), adult).isEmpty());
+        assertTrue(filterService.presignDownloadUrl(sampleDoc(ModerationStatus.BLURRED), minor).isEmpty());
+
+        // Adult on SAFE gets attachment disposition + sanitized filename
+        ChatMessageDocument doc = sampleDoc(ModerationStatus.SAFE);
+        doc.setMediaPayload(Map.of(
+                "raw_object_key", "raw-media/2026/06/15/msg-1.jpg",
+                "original_filename", "anh \"dep\";.jpg"
+        ));
+        var linkOpt = filterService.presignDownloadUrl(doc, adult);
+        assertTrue(linkOpt.isPresent());
+        assertEquals("anh__dep__.jpg", linkOpt.get().fileName());
+        assertTrue(linkOpt.get().downloadUrl().contains("response-content-disposition=attachment"));
+
+        ArgumentCaptor<GetPresignedObjectUrlArgs> captor = ArgumentCaptor.forClass(GetPresignedObjectUrlArgs.class);
+        verify(minioClient).getPresignedObjectUrl(captor.capture());
+        GetPresignedObjectUrlArgs args = captor.getValue();
+        assertEquals(
+                List.of("attachment; filename=\"anh__dep__.jpg\""),
+                List.copyOf(args.extraQueryParams().get("response-content-disposition"))
+        );
     }
 }

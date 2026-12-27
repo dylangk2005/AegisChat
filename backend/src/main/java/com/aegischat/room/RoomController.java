@@ -10,6 +10,7 @@ import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.mapper.RoomMapper;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
+import com.aegischat.sync.MediaAccessFilterService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -89,6 +90,16 @@ public class RoomController {
             @RequestParam(defaultValue = "50") int size
     ) {
         return ResponseEntity.ok(roomService.listMessages(roomId, claims.userId(), Math.min(100, Math.max(1, size))));
+    }
+
+    /** Cấp link tải xuống MinIO gắn header Content-Disposition: attachment cho phương tiện hợp lệ. */
+    @GetMapping("/{roomId}/messages/{messageId}/download-url")
+    public ResponseEntity<MediaAccessFilterService.DownloadLink> getMessageDownloadUrl(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId,
+            @PathVariable String messageId
+    ) {
+        return ResponseEntity.ok(roomService.getMessageDownloadLink(roomId, messageId, claims.userId()));
     }
 
     /** Lấy danh sách thành viên thật của phòng (Chủ phòng lên đầu). */

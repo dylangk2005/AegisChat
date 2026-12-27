@@ -4,6 +4,7 @@ import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.enums.AccountType;
+import com.aegischat.common.enums.MessageType;
 import com.aegischat.common.enums.ModerationStatus;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +31,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class MediaAccessFilterService {
+
+    public record DownloadLink(String downloadUrl, String fileName) {}
 
     private final MinioClient minioClient;
     private final String rawBucket;
@@ -142,21 +146,83 @@ public class MediaAccessFilterService {
         };
     }
 
+    public Optional<DownloadLink> presignDownloadUrl(ChatMessageDocument doc, UserEntity viewer) {
+        if (doc == null || viewer == null) {
+            return Optional.empty();
+        }
+        ModerationStatus status = doc.getModerationStatus();
+        boolean isBlocked = status == ModerationStatus.BLOCKED || status == ModerationStatus.OVERRIDDEN_BLOCKED;
+        boolean isPending = status == ModerationStatus.PENDING;
+        boolean isSafe = status == ModerationStatus.SAFE || status == ModerationStatus.OVERRIDDEN_SAFE;
+        boolean isMinorRestricted = viewer.getAccountType() == AccountType.MINOR && !isSafe;
+
+        if (isBlocked || isPending || isMinorRestricted || doc.getMediaPayload() == null) {
+            return Optional.empty();
+        }
+        Object rawKeyObj = doc.getMediaPayload().get("raw_object_key");
+        if (rawKeyObj == null) {
+            return Optional.empty();
+        }
+        String rawKey = String.valueOf(rawKeyObj);
+        String fileName = resolveSafeDownloadFileName(doc, rawKey);
+        String url = presign(
+                rawBucket,
+                rawKey,
+                5,
+                Map.of("response-content-disposition", "attachment; filename=\"" + fileName + "\"")
+        );
+        return url != null ? Optional.of(new DownloadLink(url, fileName)) : Optional.empty();
+    }
+
+    private String resolveSafeDownloadFileName(ChatMessageDocument doc, String rawKey) {
+        String candidate = null;
+        if (doc.getMediaPayload() != null && doc.getMediaPayload().get("original_filename") != null) {
+            candidate = String.valueOf(doc.getMediaPayload().get("original_filename")).trim();
+        }
+        if (candidate == null || candidate.isBlank()) {
+            String normalizedKey = rawKey.replace('\\', '/');
+            int lastSlash = normalizedKey.lastIndexOf('/');
+            candidate = lastSlash >= 0 ? normalizedKey.substring(lastSlash + 1) : normalizedKey;
+        }
+        String sanitized = candidate.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (sanitized.isBlank() || sanitized.startsWith(".") || !sanitized.contains(".")) {
+            String id = doc.getId() != null ? doc.getId() : "media";
+            String shortId = id.substring(0, Math.min(8, id.length())).replaceAll("[^a-zA-Z0-9]", "");
+            if (shortId.isBlank()) {
+                shortId = "file";
+            }
+            return doc.getMessageType() == MessageType.VIDEO
+                    ? "aegis-video-" + shortId + ".mp4"
+                    : "aegis-image-" + shortId + ".jpg";
+        }
+        return sanitized;
+    }
+
     private String presign(String defaultBucket, String key) {
+        return presign(defaultBucket, key, 15, null);
+    }
+
+    private String presign(
+            String defaultBucket,
+            String key,
+            int expiryMinutes,
+            Map<String, String> extraQueryParams
+    ) {
         try {
             String bucket = defaultBucket;
             String object = key.replaceFirst("^/+", "");
             if (object.startsWith(defaultBucket + "/")) {
                 object = object.substring(defaultBucket.length() + 1);
             }
-            return minioClient.getPresignedObjectUrl(
-                    GetPresignedObjectUrlArgs.builder()
-                            .method(Method.GET)
-                            .bucket(bucket)
-                            .object(object)
-                            .expiry(15, TimeUnit.MINUTES)
-                            .build()
-            );
+            GetPresignedObjectUrlArgs.Builder builder = GetPresignedObjectUrlArgs.builder()
+                    .method(Method.GET)
+                    .bucket(bucket)
+                    .object(object)
+                    .expiry(expiryMinutes, TimeUnit.MINUTES);
+            if (extraQueryParams != null && !extraQueryParams.isEmpty()) {
+                builder.extraQueryParams(extraQueryParams);
+            }
+            return minioClient.getPresignedObjectUrl(builder.build());
         } catch (Exception ex) {
             return null;
         }

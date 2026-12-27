@@ -43,6 +43,7 @@ class RoomMembersServiceTest {
     private ChatMessageRepository chatMessageRepository;
     private FriendshipRepository friendshipRepository;
     private UserRepository userRepository;
+    private MediaAccessFilterService mediaAccessFilterService;
     private AvatarService avatarService;
     private RoomService service;
 
@@ -60,7 +61,7 @@ class RoomMembersServiceTest {
         friendshipRepository = mock(FriendshipRepository.class);
         userRepository = mock(UserRepository.class);
         chatMessageRepository = mock(ChatMessageRepository.class);
-        MediaAccessFilterService mediaAccessFilterService = mock(MediaAccessFilterService.class);
+        mediaAccessFilterService = mock(MediaAccessFilterService.class);
         avatarService = mock(AvatarService.class);
         RoomMapper roomMapper = Mappers.getMapper(RoomMapper.class);
 
@@ -617,6 +618,43 @@ class RoomMembersServiceTest {
         assertThat(m.getHiddenAt()).isNotNull();
         assertThat(m.getPinnedAt()).isNull();
         verify(roomMemberRepository).save(m);
+    }
+
+    @Test
+    void getMessageDownloadLink_checksRoomMatchAndReturnsSignedDownloadLink() {
+        UserEntity hai = user(haiId, "hai", "Phạm Đình Hải");
+        ChatMessageDocument doc = ChatMessageDocument.builder()
+                .id("msg-dl-1")
+                .roomId(groupId.toString())
+                .senderId(tamId.toString())
+                .messageType(MessageType.IMAGE)
+                .moderationStatus(ModerationStatus.SAFE)
+                .build();
+
+        when(roomMemberRepository.findByRoomIdAndUserId(groupId, haiId))
+                .thenReturn(Optional.of(member(groupId, haiId, MemberRole.OWNER)));
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId))
+                .thenReturn(Optional.of(member(directId, haiId, MemberRole.MEMBER)));
+        when(chatMessageRepository.findById("msg-dl-1")).thenReturn(Optional.of(doc));
+        when(userRepository.findById(haiId)).thenReturn(Optional.of(hai));
+        var expected = new com.aegischat.sync.MediaAccessFilterService.DownloadLink(
+                "http://localhost:19000/raw-media/msg-dl-1.jpg?response-content-disposition=attachment",
+                "msg-dl-1.jpg"
+        );
+        when(mediaAccessFilterService.presignDownloadUrl(doc, hai)).thenReturn(Optional.of(expected));
+
+        assertThat(service.getMessageDownloadLink(groupId, "msg-dl-1", haiId)).isEqualTo(expected);
+
+        assertThatThrownBy(() -> service.getMessageDownloadLink(directId, "msg-dl-1", haiId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+
+        when(mediaAccessFilterService.presignDownloadUrl(doc, hai)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.getMessageDownloadLink(groupId, "msg-dl-1", haiId))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     private static RoomMemberEntity member(UUID roomId, UUID userId, MemberRole role) {
