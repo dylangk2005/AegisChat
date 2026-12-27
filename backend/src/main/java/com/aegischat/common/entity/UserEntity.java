@@ -46,6 +46,9 @@ public class UserEntity {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
     @Column(name = "avatar_object_key", length = 255)
     private String avatarObjectKey;
 

@@ -14,7 +14,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Bộ DTO xác thực, hồ sơ cá nhân và tìm kiếm người dùng.
+ * Bộ DTO xác thực, hồ sơ cá nhân, quên mật khẩu và tìm kiếm người dùng.
  */
 public final class AuthDtos {
 
@@ -30,10 +30,15 @@ public final class AuthDtos {
 
     public record LoginRequest(
             @NotBlank String usernameOrEmail,
-            @NotBlank String password
-    ) {}
+            @NotBlank String password,
+            Boolean rememberMe
+    ) {
+        public LoginRequest(String usernameOrEmail, String password) {
+            this(usernameOrEmail, password, false);
+        }
+    }
 
-    public record RefreshRequest(@NotBlank String refreshToken) {}
+    public record RefreshRequest(String refreshToken) {}
 
     public record VerifyEmailRequest(
             @NotBlank @Email String email,
@@ -42,6 +47,34 @@ public final class AuthDtos {
 
     public record ResendVerificationRequest(
             @NotBlank @Email String email
+    ) {}
+
+    public record ForgotPasswordRequest(
+            @NotBlank @Email String email
+    ) {}
+
+    public record ForgotPasswordResponse(
+            String email,
+            long expiresInSeconds,
+            long resendCooldownSeconds,
+            String message
+    ) {}
+
+    public record VerifyResetOtpRequest(
+            @NotBlank @Email String email,
+            @NotBlank @Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits") String code
+    ) {}
+
+    public record VerifyResetOtpResponse(
+            String resetToken,
+            long expiresInSeconds,
+            String message
+    ) {}
+
+    public record ResetPasswordRequest(
+            @NotBlank @Email String email,
+            @NotBlank String resetToken,
+            @NotBlank @Size(min = 8, max = 128) String newPassword
     ) {}
 
     public record RegisterResponse(

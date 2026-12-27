@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     email                   VARCHAR(150) NOT NULL UNIQUE,
     email_verified          BOOLEAN      NOT NULL DEFAULT FALSE,
     password_hash           VARCHAR(255) NOT NULL,
+    password_changed_at     TIMESTAMPTZ,
     avatar_object_key       VARCHAR(255),
     date_of_birth           DATE         NOT NULL,
     account_type            VARCHAR(16)  NOT NULL CHECK (account_type IN ('ADULT', 'MINOR')),

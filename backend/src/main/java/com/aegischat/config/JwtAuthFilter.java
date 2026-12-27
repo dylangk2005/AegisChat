@@ -1,5 +1,6 @@
 package com.aegischat.config;
 
+import com.aegischat.auth.TokenRevocationService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,13 +15,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Bộ lọc HTTP xác thực Access JWT trong header {@code Authorization: Bearer ...} và nạp quyền RBAC vào {@link SecurityContextHolder}.
+ * Bộ lọc HTTP xác thực Access JWT trong header {@code Authorization: Bearer ...},
+ * kiểm tra mốc thu hồi mật khẩu trên Redis và nạp quyền RBAC vào {@link SecurityContextHolder}.
  */
 @RequiredArgsConstructor
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final TokenRevocationService tokenRevocationService;
 
     @Override
     protected void doFilterInternal(
@@ -33,7 +36,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             String token = header.substring(7);
             try {
                 JwtTokenProvider.JwtClaims claims = jwtTokenProvider.parseAndVerify(token);
-                if ("access".equals(claims.type())) {
+                boolean revoked = tokenRevocationService.isTokenRevoked(claims.userId(), claims.issuedAtMs());
+                if ("access".equals(claims.type()) && !revoked) {
                     var auth = new UsernamePasswordAuthenticationToken(
                             claims,
                             null,
