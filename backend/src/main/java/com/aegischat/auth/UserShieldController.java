@@ -2,7 +2,9 @@ package com.aegischat.auth;
 
 import com.aegischat.common.dto.AuthDtos.*;
 import com.aegischat.common.mapper.UserMapper;
+import com.aegischat.config.JwtTokenProvider;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +28,8 @@ public class UserShieldController {
     private final AuthService authService;
     private final AvatarService avatarService;
     private final UserSearchService userSearchService;
+    private final AuthCookieHelper authCookieHelper;
+    private final JwtTokenProvider jwtTokenProvider;
     private final UserMapper userMapper;
 
     /** Lấy hồ sơ người dùng đang đăng nhập từ JWT principal. */
@@ -52,14 +56,30 @@ public class UserShieldController {
         return ResponseEntity.ok(authService.updateProfile(claims.userId(), request.displayName()));
     }
 
-    /** Đổi mật khẩu sau khi xác thực mật khẩu hiện tại bằng BCrypt. */
+    /** Đổi mật khẩu, thu hồi các phiên thiết bị cũ và xoay vòng token cho phiên hiện tại. */
     @PostMapping("/me/password")
-    public ResponseEntity<Void> changePassword(
+    public ResponseEntity<AuthResponse> changePassword(
             @AuthenticationPrincipal JwtClaims claims,
-            @Valid @RequestBody ChangePasswordRequest request
+            @CookieValue(name = AuthCookieHelper.REFRESH_COOKIE_NAME, required = false) String refreshCookie,
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletResponse response
     ) {
-        authService.changePassword(claims.userId(), request.currentPassword(), request.newPassword());
-        return ResponseEntity.noContent().build();
+        boolean rememberMe = false;
+        if (refreshCookie != null && !refreshCookie.isBlank()) {
+            try {
+                rememberMe = jwtTokenProvider.parseAndVerify(refreshCookie).rememberMe();
+            } catch (Exception ignored) {
+                rememberMe = false;
+            }
+        }
+        AuthResponse rotated = authService.changePassword(
+                claims.userId(),
+                request.currentPassword(),
+                request.newPassword(),
+                rememberMe
+        );
+        authCookieHelper.writeRefreshCookie(response, rotated.refreshToken(), rememberMe);
+        return ResponseEntity.ok(new AuthResponse(rotated.accessToken(), null, rotated.userProfile()));
     }
 
     /** Tải lên ảnh đại diện mới sau khi kiểm duyệt AI đạt SAFE. */

@@ -267,8 +267,14 @@ class AuthServiceAgeTest {
         UUID userId = UUID.randomUUID();
         UserEntity user = new UserEntity();
         user.setId(userId);
+        user.setUsername("hai");
+        user.setRole(Role.USER);
+        user.setAccountType(AccountType.ADULT);
+        user.setPersonalShield(PersonalShield.ON);
+        user.setAccountStatus(AccountStatus.GOOD);
         user.setPasswordHash("old_hash");
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(passwordEncoder.matches("Wrong@123", "old_hash")).thenReturn(false);
         when(passwordEncoder.matches("Old@1234", "old_hash")).thenReturn(true);
         when(passwordEncoder.matches("New@12345", "old_hash")).thenReturn(false);
@@ -279,8 +285,93 @@ class AuthServiceAgeTest {
         assertEquals(HttpStatus.BAD_REQUEST,
                 assertThrows(ApiException.class, () -> authService.changePassword(userId, "Old@1234", "Old@1234")).getStatus());
 
-        authService.changePassword(userId, "Old@1234", "New@12345");
+        AuthResponse rotated = authService.changePassword(userId, "Old@1234", "New@12345", true);
         assertEquals("new_hash", user.getPasswordHash());
+        assertNotNull(user.getPasswordChangedAt());
+        assertTrue(jwtTokenProvider.parseAndVerify(rotated.refreshToken()).rememberMe());
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void loginSetsRememberMeClaimOnRefreshToken() {
+        UUID userId = UUID.randomUUID();
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setUsername("hai");
+        user.setEmail("hai@aegischat.local");
+        user.setEmailVerified(true);
+        user.setPasswordHash("hashed");
+        user.setDateOfBirth(LocalDate.of(2000, 1, 1));
+        user.setAccountType(AccountType.ADULT);
+        user.setRole(Role.USER);
+        user.setPersonalShield(PersonalShield.ON);
+        user.setAccountStatus(AccountStatus.GOOD);
+        user.setActive(true);
+
+        when(userRepository.findByUsernameOrEmail("hai")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Aegis@2026", "hashed")).thenReturn(true);
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AuthResponse remembered = authService.login(new LoginRequest("hai", "Aegis@2026", true));
+        AuthResponse sessionOnly = authService.login(new LoginRequest("hai", "Aegis@2026", false));
+
+        assertTrue(jwtTokenProvider.parseAndVerify(remembered.refreshToken()).rememberMe());
+        assertFalse(jwtTokenProvider.parseAndVerify(sessionOnly.refreshToken()).rememberMe());
+    }
+
+    @Test
+    void forgotPasswordReturnsNeutralMessageAndResetsWithRevocation() {
+        PasswordResetService resetService = mock(PasswordResetService.class);
+        TokenRevocationService revocationService = mock(TokenRevocationService.class);
+        when(resetService.getOtpTtlSeconds()).thenReturn(600L);
+        when(resetService.getResendCooldownSeconds()).thenReturn(60L);
+        AuthService fullAuth = new AuthService(
+                userRepository, passwordEncoder, jwtTokenProvider,
+                emailVerificationService, resetService, revocationService, fixedClock
+        );
+
+        // Missing email still returns 200 neutral message and does not send OTP
+        when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
+        var missingRes = fullAuth.forgotPassword(new com.aegischat.common.dto.AuthDtos.ForgotPasswordRequest("missing@example.com"));
+        assertEquals(AuthService.NEUTRAL_FORGOT_MSG, missingRes.message());
+        verify(resetService, never()).sendResetOtp(any(), any());
+
+        // Existing user receives reset OTP
+        UUID userId = UUID.randomUUID();
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setUsername("hai");
+        user.setDisplayName("Hai");
+        user.setEmail("hai@example.com");
+        user.setEmailVerified(false);
+        user.setPasswordHash("old_hash");
+        user.setAccountType(AccountType.ADULT);
+        user.setRole(Role.USER);
+        user.setAccountStatus(AccountStatus.GOOD);
+        user.setActive(true);
+        when(userRepository.findByEmail("hai@example.com")).thenReturn(Optional.of(user));
+
+        var okRes = fullAuth.forgotPassword(new com.aegischat.common.dto.AuthDtos.ForgotPasswordRequest("hai@example.com"));
+        assertEquals(AuthService.NEUTRAL_FORGOT_MSG, okRes.message());
+        verify(resetService).sendResetOtp("hai@example.com", "Hai");
+
+        // Reset password updates hash, marks emailVerified, sets passwordChangedAt and revokes old sessions
+        when(passwordEncoder.matches("NewPass@123", "old_hash")).thenReturn(false);
+        when(passwordEncoder.encode("NewPass@123")).thenReturn("new_hash");
+        fullAuth.resetPassword(new com.aegischat.common.dto.AuthDtos.ResetPasswordRequest(
+                "hai@example.com", "tok-123", "NewPass@123"
+        ));
+        verify(resetService).consumeResetToken("hai@example.com", "tok-123");
+        assertEquals("new_hash", user.getPasswordHash());
+        assertTrue(user.isEmailVerified());
+        assertNotNull(user.getPasswordChangedAt());
+        verify(revocationService).markPasswordChanged(eq(userId), any(Instant.class));
+
+        // Old refresh token issued before passwordChangedAt must be rejected with 401
+        String oldRefresh = jwtTokenProvider.generateRefreshToken(userId, "hai", Role.USER, true);
+        user.setPasswordChangedAt(Instant.now().plusSeconds(5));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        ApiException ex = assertThrows(ApiException.class, () -> fullAuth.refreshWithRememberState(oldRefresh));
+        assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatus());
     }
 }

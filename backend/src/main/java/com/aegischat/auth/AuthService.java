@@ -23,7 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Nghiệp vụ xác thực JWT, phân loại tài khoản MINOR/ADULT theo ngày sinh và nâng cấp Safe-by-Default.
+ * Nghiệp vụ xác thực JWT (hỗ trợ {@code HttpOnly} Cookie + {@code rememberMe}), quên mật khẩu 3 bước,
+ * thu hồi toàn bộ phiên cũ khi đổi mật khẩu, phân loại MINOR/ADULT theo ngày sinh và nâng cấp Safe-by-Default.
  *
  * <p>Bất biến bảo mật: Tài khoản dưới 18 tuổi luôn bị khóa {@code LOCKED_STRICT}; khi đủ 18 tuổi chỉ
  * tự động chuyển về {@code ON} (Safe by Default), không tự tắt khiên và giữ nguyên {@code trustScore}.
@@ -32,11 +33,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
+    public static final String NEUTRAL_FORGOT_MSG =
+            "Nếu email này đã đăng ký AegisChat, chúng tôi đã gửi mã OTP 6 chữ số tới hộp thư của bạn.";
+
+    public record RefreshResult(AuthResponse auth, boolean rememberMe) {}
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final UserMapper userMapper;
     private final EmailVerificationService emailVerificationService;
+    private final PasswordResetService passwordResetService;
+    private final TokenRevocationService tokenRevocationService;
     private final Clock clock;
 
     @Autowired
@@ -45,9 +53,20 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtTokenProvider,
             UserMapper userMapper,
-            EmailVerificationService emailVerificationService
+            EmailVerificationService emailVerificationService,
+            PasswordResetService passwordResetService,
+            TokenRevocationService tokenRevocationService
     ) {
-        this(userRepository, passwordEncoder, jwtTokenProvider, userMapper, emailVerificationService, Clock.systemUTC());
+        this(
+                userRepository,
+                passwordEncoder,
+                jwtTokenProvider,
+                userMapper,
+                emailVerificationService,
+                passwordResetService,
+                tokenRevocationService,
+                Clock.systemUTC()
+        );
     }
 
     /** Constructor dùng trong unit test để cố định {@link Clock} kiểm tra ranh giới tuổi 18. */
@@ -58,7 +77,38 @@ public class AuthService {
             EmailVerificationService emailVerificationService,
             Clock clock
     ) {
-        this(userRepository, passwordEncoder, jwtTokenProvider, Mappers.getMapper(UserMapper.class), emailVerificationService, clock);
+        this(
+                userRepository,
+                passwordEncoder,
+                jwtTokenProvider,
+                Mappers.getMapper(UserMapper.class),
+                emailVerificationService,
+                null,
+                null,
+                clock
+        );
+    }
+
+    /** Constructor dùng trong unit test bao gồm quên mật khẩu & thu hồi token. */
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtTokenProvider jwtTokenProvider,
+            EmailVerificationService emailVerificationService,
+            PasswordResetService passwordResetService,
+            TokenRevocationService tokenRevocationService,
+            Clock clock
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                jwtTokenProvider,
+                Mappers.getMapper(UserMapper.class),
+                emailVerificationService,
+                passwordResetService,
+                tokenRevocationService,
+                clock
+        );
     }
 
     public AuthService(
@@ -67,6 +117,8 @@ public class AuthService {
             JwtTokenProvider jwtTokenProvider,
             UserMapper userMapper,
             EmailVerificationService emailVerificationService,
+            PasswordResetService passwordResetService,
+            TokenRevocationService tokenRevocationService,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -74,6 +126,8 @@ public class AuthService {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userMapper = userMapper;
         this.emailVerificationService = emailVerificationService;
+        this.passwordResetService = passwordResetService;
+        this.tokenRevocationService = tokenRevocationService;
         this.clock = clock;
     }
 
@@ -92,18 +146,12 @@ public class AuthService {
 
     /**
      * Đăng ký tài khoản mới ở trạng thái chưa xác thực email và gửi mã OTP 6 chữ số qua Gmail SMTP.
-     *
-     * <p>Tác động phụ: ghi bản ghi mới vào {@code users} (rollback nếu gửi SMTP thất bại), ghi hash OTP
-     * vào Redis và gửi email xác thực. Chưa cấp JWT cho tới khi hoàn tất {@link #verifyEmail}.
-     *
-     * @throws ApiException 409 nếu trùng username hoặc email; 400 nếu ngày sinh không hợp lệ; 503 nếu gửi mail lỗi
      */
     @Transactional
     public RegisterResponse register(RegisterRequest req) {
         String normalizedUsername = req.username().trim();
         String normalizedEmail = req.email().trim().toLowerCase();
 
-        // [Bước 1] Kiểm tra trùng username và email đã chuẩn hóa
         if (userRepository.findByUsername(normalizedUsername).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "Username already exists.");
         }
@@ -111,12 +159,10 @@ public class AuthService {
             throw new ApiException(HttpStatus.CONFLICT, "Email already exists.");
         }
 
-        // [Bước 2] [SECURITY] Phân loại MINOR (<18 -> LOCKED_STRICT) vs ADULT (>=18 -> ON)
         int age = calculateAge(req.dateOfBirth());
         AccountType accountType = age < 18 ? AccountType.MINOR : AccountType.ADULT;
         PersonalShield shield = accountType == AccountType.MINOR ? PersonalShield.LOCKED_STRICT : PersonalShield.ON;
 
-        // [Bước 3] Map dữ liệu đầu vào qua MapStruct và gán trạng thái emailVerified = false
         UserEntity user = userMapper.toNewEntity(req);
         user.setUsername(normalizedUsername);
         user.setDisplayName(req.displayName() != null && !req.displayName().isBlank() ? req.displayName().trim() : normalizedUsername);
@@ -132,7 +178,6 @@ public class AuthService {
 
         UserEntity saved = userRepository.save(user);
 
-        // [Bước 4] Gửi mã OTP 6 số qua Gmail SMTP (lỗi SMTP sẽ rollback luôn bản ghi user vừa tạo)
         emailVerificationService.sendOtp(saved.getEmail(), saved.getDisplayName());
         log.info("Registered pending-verification user username={} accountType={} shield={}", saved.getUsername(), accountType, shield);
 
@@ -146,9 +191,7 @@ public class AuthService {
     }
 
     /**
-     * Xác thực mã OTP email, kích hoạt tài khoản và cấp luôn cặp Access/Refresh JWT.
-     *
-     * @throws ApiException 404 nếu không thấy email; 409 nếu đã xác thực; 400/429 nếu mã sai/hết hạn/quá lượt
+     * Xác thực mã OTP email, kích hoạt tài khoản và cấp luôn cặp Access/Refresh JWT (Session Cookie).
      */
     @Transactional
     public AuthResponse verifyEmail(VerifyEmailRequest req) {
@@ -168,13 +211,11 @@ public class AuthService {
         user.setLastSeenAt(Instant.now(clock));
         UserEntity saved = userRepository.save(user);
         log.info("Verified email for user username={}", saved.getUsername());
-        return issueTokens(saved);
+        return issueTokens(saved, false);
     }
 
     /**
      * Gửi lại mã OTP 6 chữ số cho tài khoản chưa xác thực (tuân theo cooldown Redis).
-     *
-     * @throws ApiException 404 nếu không thấy email; 409 nếu đã xác thực; 429 nếu gửi quá nhanh; 503 nếu SMTP lỗi
      */
     @Transactional(readOnly = true)
     public RegisterResponse resendVerification(ResendVerificationRequest req) {
@@ -201,19 +242,15 @@ public class AuthService {
 
     /**
      * Xác thực đăng nhập, tự mở khóa {@code TEMP_BANNED} khi hết hạn và nâng tuổi {@code MINOR -> ADULT}.
-     *
-     * @throws ApiException 401 nếu sai mật khẩu/tài khoản; 403 nếu bị ban vĩnh viễn hoặc đang tạm khóa
      */
     @Transactional
     public AuthResponse login(LoginRequest req) {
-        // [Bước 1] Tra cứu user và kiểm tra BCrypt hash
         UserEntity user = userRepository.findByUsernameOrEmail(req.usernameOrEmail().trim())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials."));
 
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");
         }
-        // [Bước 2] [SECURITY] Chặn tài khoản BANNED vĩnh viễn, chưa xác thực email hoặc TEMP_BANNED còn hạn
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
         }
@@ -229,36 +266,122 @@ public class AuthService {
             if (user.getBannedUntil() != null && user.getBannedUntil().isAfter(now)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Account temporarily banned until " + user.getBannedUntil());
             }
-            // Hết hạn tạm khóa -> khôi phục về MONITORED với trustScore = 20 để có thể chat nhưng vẫn bị giám sát
             user.setTrustScore(20);
             user.setAccountStatus(AccountStatus.MONITORED);
             user.setBannedUntil(null);
             user.setBanReason(null);
         }
 
-        // [Bước 3] Kiểm tra sinh nhật đủ 18 tuổi để nâng MINOR -> ADULT (giữ nguyên trustScore)
         upgradeMinorIfEligible(user);
         user.setLastSeenAt(now);
-        return issueTokens(userRepository.save(user));
+        boolean rememberMe = Boolean.TRUE.equals(req.rememberMe());
+        return issueTokens(userRepository.save(user), rememberMe);
     }
 
-    /** Cấp lại cặp token mới từ Refresh JWT hợp lệ. */
-    public AuthResponse refresh(RefreshRequest req) {
+    /**
+     * Cấp lại cặp token xoay vòng từ Refresh JWT hợp lệ (giữ nguyên trạng thái {@code rememberMe}).
+     */
+    @Transactional(readOnly = true)
+    public RefreshResult refreshWithRememberState(String rawRefreshToken) {
+        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Missing refresh token.");
+        }
         JwtTokenProvider.JwtClaims claims;
         try {
-            claims = jwtTokenProvider.parseAndVerify(req.refreshToken());
+            claims = jwtTokenProvider.parseAndVerify(rawRefreshToken);
         } catch (IllegalArgumentException ex) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid or expired refresh token.");
         }
         if (!"refresh".equals(claims.type())) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Token is not a refresh token.");
         }
+        if (tokenRevocationService != null && tokenRevocationService.isTokenRevoked(claims.userId(), claims.issuedAtMs())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn do thay đổi mật khẩu.");
+        }
         UserEntity user = userRepository.findById(claims.userId())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found."));
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Account inactive or banned.");
         }
-        return issueTokens(user);
+        if (user.getPasswordChangedAt() != null
+                && claims.issuedAtMs() < user.getPasswordChangedAt().toEpochMilli()) {
+            if (tokenRevocationService != null) {
+                tokenRevocationService.markPasswordChanged(user.getId(), user.getPasswordChangedAt());
+            }
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn do thay đổi mật khẩu.");
+        }
+        return new RefreshResult(issueTokens(user, claims.rememberMe()), claims.rememberMe());
+    }
+
+    /** Cấp lại cặp token mới từ Refresh JWT hợp lệ (tương thích chữ ký cũ). */
+    public AuthResponse refresh(RefreshRequest req) {
+        return refreshWithRememberState(req != null ? req.refreshToken() : null).auth();
+    }
+
+    /**
+     * Yêu cầu OTP đặt lại mật khẩu (báo trung tính chống dò email tồn tại).
+     */
+    @Transactional(readOnly = true)
+    public ForgotPasswordResponse forgotPassword(ForgotPasswordRequest req) {
+        String normalizedEmail = req.email().trim().toLowerCase();
+        long ttl = passwordResetService != null ? passwordResetService.getOtpTtlSeconds() : 600L;
+        long cooldown = passwordResetService != null ? passwordResetService.getResendCooldownSeconds() : 60L;
+
+        userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
+            if (user.isActive() && user.getAccountStatus() != AccountStatus.BANNED && passwordResetService != null) {
+                passwordResetService.sendResetOtp(user.getEmail(), user.getDisplayName());
+            }
+        });
+
+        return new ForgotPasswordResponse(normalizedEmail, ttl, cooldown, NEUTRAL_FORGOT_MSG);
+    }
+
+    /**
+     * Xác thực mã OTP đặt lại mật khẩu và trả về {@code resetToken} ngắn hạn (5 phút, dùng 1 lần).
+     */
+    public VerifyResetOtpResponse verifyResetOtp(VerifyResetOtpRequest req) {
+        if (passwordResetService == null) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
+        }
+        String normalizedEmail = req.email().trim().toLowerCase();
+        String resetToken = passwordResetService.verifyResetOtp(normalizedEmail, req.code());
+        return new VerifyResetOtpResponse(
+                resetToken,
+                passwordResetService.getResetTokenTtlSeconds(),
+                "Xác nhận mã OTP thành công. Vui lòng nhập mật khẩu mới."
+        );
+    }
+
+    /**
+     * Đặt lại mật khẩu mới sau khi tiêu thụ {@code resetToken} và thu hồi toàn bộ phiên đăng nhập cũ.
+     */
+    @Transactional
+    public void resetPassword(ResetPasswordRequest req) {
+        if (passwordResetService == null) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
+        }
+        String normalizedEmail = req.email().trim().toLowerCase();
+        passwordResetService.consumeResetToken(normalizedEmail, req.resetToken());
+
+        UserEntity user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Không thể đặt lại mật khẩu cho tài khoản này."));
+        if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
+        }
+        if (passwordEncoder.matches(req.newPassword(), user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
+        }
+
+        Instant changedAt = Instant.now();
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.setEmailVerified(true);
+        user.setPasswordChangedAt(changedAt);
+        userRepository.save(user);
+
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markPasswordChanged(user.getId(), changedAt);
+        }
+        log.info("Password reset completed and old sessions revoked for username={}", user.getUsername());
     }
 
     /**
@@ -283,14 +406,11 @@ public class AuthService {
 
     /**
      * Cập nhật chế độ Khiên Bảo Vệ Cá Nhân ({@code ON}/{@code OFF}).
-     *
-     * @throws ApiException 403 nếu là tài khoản {@code MINOR}; 400 nếu ADULT gửi {@code LOCKED_STRICT}
      */
     @Transactional
     public UserProfileDto updateShield(UUID userId, PersonalShield requestedShield) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
-        // [SECURITY] Tài khoản MINOR không bao giờ được tự thay đổi hoặc tắt khiên
         if (user.getAccountType() == AccountType.MINOR) {
             throw new ApiException(HttpStatus.FORBIDDEN, "MINOR accounts have personal_shield locked strictly.");
         }
@@ -302,7 +422,7 @@ public class AuthService {
     }
 
     /**
-     * Cập nhật tên hiển thị của người dùng hiện tại (khóa sửa ngày sinh/username/email tại endpoint này).
+     * Cập nhật tên hiển thị của người dùng hiện tại.
      */
     @Transactional
     public UserProfileDto updateProfile(UUID userId, String rawDisplayName) {
@@ -320,10 +440,18 @@ public class AuthService {
     }
 
     /**
-     * Đổi mật khẩu sau khi xác thực mật khẩu hiện tại bằng BCrypt và đảm bảo mật khẩu mới khác mật khẩu cũ.
+     * Đổi mật khẩu (tương thích chữ ký cũ).
      */
     @Transactional
     public void changePassword(UUID userId, String currentPassword, String newPassword) {
+        changePassword(userId, currentPassword, newPassword, false);
+    }
+
+    /**
+     * Đổi mật khẩu, thu hồi mọi thiết bị cũ và trả về cặp token mới cho phiên hiện tại.
+     */
+    @Transactional
+    public AuthResponse changePassword(UUID userId, String currentPassword, String newPassword, boolean rememberMe) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
@@ -335,13 +463,21 @@ public class AuthService {
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
         }
+
+        Instant changedAt = Instant.now();
         user.setPasswordHash(passwordEncoder.encode(newPassword));
-        userRepository.save(user);
+        user.setPasswordChangedAt(changedAt);
+        UserEntity saved = userRepository.save(user);
+
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markPasswordChanged(saved.getId(), changedAt);
+        }
+        return issueTokens(saved, rememberMe);
     }
 
-    private AuthResponse issueTokens(UserEntity user) {
+    private AuthResponse issueTokens(UserEntity user, boolean rememberMe) {
         String access = jwtTokenProvider.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
-        String refresh = jwtTokenProvider.generateRefreshToken(user.getId(), user.getUsername(), user.getRole());
+        String refresh = jwtTokenProvider.generateRefreshToken(user.getId(), user.getUsername(), user.getRole(), rememberMe);
         return new AuthResponse(access, refresh, userMapper.toProfileDto(user));
     }
 }
