@@ -29,13 +29,16 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final SecurityExceptionHandlers securityExceptionHandlers;
     private final String allowedOriginsRaw;
 
     public SecurityConfig(
             JwtAuthFilter jwtAuthFilter,
+            SecurityExceptionHandlers securityExceptionHandlers,
             @Value("${aegis.cors.allowed-origins:http://localhost:5174}") String allowedOriginsRaw
     ) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.securityExceptionHandlers = securityExceptionHandlers;
         this.allowedOriginsRaw = allowedOriginsRaw;
     }
 
@@ -45,6 +48,10 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(eh -> eh
+                        .authenticationEntryPoint(securityExceptionHandlers)
+                        .accessDeniedHandler(securityExceptionHandlers)
+                )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/**", "/ws/**", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/*/avatar").permitAll()

@@ -1,6 +1,7 @@
 package com.aegischat.config;
 
 import com.aegischat.auth.TokenRevocationService;
+import com.aegischat.common.exception.ErrorCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,6 +23,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
+    public static final String AUTH_ERROR_CODE_ATTR = "aegis.auth.error_code";
+
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenRevocationService tokenRevocationService;
 
@@ -37,7 +40,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 JwtTokenProvider.JwtClaims claims = jwtTokenProvider.parseAndVerify(token);
                 boolean revoked = tokenRevocationService.isTokenRevoked(claims.userId(), claims.issuedAtMs());
-                if ("access".equals(claims.type()) && !revoked) {
+                if (revoked) {
+                    request.setAttribute(AUTH_ERROR_CODE_ATTR, ErrorCode.AUTH_SESSION_REVOKED);
+                    SecurityContextHolder.clearContext();
+                } else if ("access".equals(claims.type())) {
                     var auth = new UsernamePasswordAuthenticationToken(
                             claims,
                             null,
