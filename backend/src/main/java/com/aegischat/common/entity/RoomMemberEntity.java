@@ -50,6 +50,10 @@ public class RoomMemberEntity {
     @Column(name = "is_muted", nullable = false)
     private boolean isMuted = false;
 
+    @Builder.Default
+    @Column(name = "marked_unread", nullable = false)
+    private boolean markedUnread = false;
+
     @Column(name = "last_delivered_at")
     private Instant lastDeliveredAt;
 

@@ -190,6 +190,29 @@ public class RoomService {
             Instant peerMaxRead = maxOtherReadByRoom.get(room.getId());
             boolean isMuted = viewerMember != null && viewerMember.isMuted();
             Instant pinnedAt = viewerMember != null ? viewerMember.getPinnedAt() : null;
+            boolean markedUnread = viewerMember != null && viewerMember.isMarkedUnread();
+            Instant baseline = null;
+            if (viewerMember != null) {
+                Instant lr = viewerMember.getLastReadAt();
+                Instant cl = viewerMember.getClearedAt();
+                if (lr != null && cl != null) {
+                    baseline = lr.isAfter(cl) ? lr : cl;
+                } else {
+                    baseline = lr != null ? lr : cl;
+                }
+            }
+            int unreadCount = 0;
+            if (latest != null
+                    && latest.getCreatedAt() != null
+                    && !viewerId.toString().equals(latest.getSenderId())
+                    && (baseline == null || latest.getCreatedAt().isAfter(baseline))) {
+                long cnt = baseline == null
+                        ? chatMessageRepository.countByRoomIdAndSenderIdNot(room.getId().toString(), viewerId.toString())
+                        : chatMessageRepository.countByRoomIdAndSenderIdNotAndCreatedAtAfter(
+                                room.getId().toString(), viewerId.toString(), baseline
+                        );
+                unreadCount = (int) Math.max(1L, Math.min(999L, cnt));
+            }
 
             if (room.getRoomType() == RoomType.DIRECT) {
                 UUID peerId = peerByRoomId.get(room.getId());
@@ -200,14 +223,14 @@ public class RoomService {
                         dto.id(), peerName, dto.roomType(), peerAvatar,
                         dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId,
                         preview, lastAt, senderId, senderName, lastType, lastStatus,
-                        peerMaxDelivered, peerMaxRead, isMuted, pinnedAt
+                        peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread
                 );
             }
             return new ChatRoomDto(
                     dto.id(), dto.name(), dto.roomType(), dto.avatarObjectKey(),
                     dto.themeColor(), dto.createdBy(), dto.createdAt(), null,
                     preview, lastAt, senderId, senderName, lastType, lastStatus,
-                    peerMaxDelivered, peerMaxRead, isMuted, pinnedAt
+                    peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread
             );
         }).filter(Objects::nonNull).sorted(
                 Comparator.comparing((ChatRoomDto d) -> d.pinnedAt() != null ? 0 : 1)
@@ -400,6 +423,7 @@ public class RoomService {
         if (member.getLastReadAt() == null || now.isAfter(member.getLastReadAt())) {
             member.setLastReadAt(now);
         }
+        member.setMarkedUnread(false);
         return Optional.of(roomMemberRepository.save(member));
     }
 
@@ -715,7 +739,8 @@ public class RoomService {
             UUID userId,
             FolderStatus folderStatus,
             Boolean isMuted,
-            Boolean isPinned
+            Boolean isPinned,
+            Boolean markedUnread
     ) {
         RoomMemberEntity member = assertRoomMember(roomId, userId);
         if (folderStatus != null) {
@@ -746,6 +771,18 @@ public class RoomService {
         } else if (Boolean.FALSE.equals(isPinned)) {
             member.setPinnedAt(null);
         }
+        if (Boolean.TRUE.equals(markedUnread)) {
+            member.setMarkedUnread(true);
+        } else if (Boolean.FALSE.equals(markedUnread)) {
+            member.setMarkedUnread(false);
+            Instant now = Instant.now();
+            if (member.getLastDeliveredAt() == null || now.isAfter(member.getLastDeliveredAt())) {
+                member.setLastDeliveredAt(now);
+            }
+            if (member.getLastReadAt() == null || now.isAfter(member.getLastReadAt())) {
+                member.setLastReadAt(now);
+            }
+        }
         return roomMemberRepository.save(member);
     }
 
@@ -756,6 +793,8 @@ public class RoomService {
         Instant now = Instant.now();
         member.setClearedAt(now);
         member.setHiddenAt(now);
+        member.setLastReadAt(now);
+        member.setMarkedUnread(false);
         member.setPinnedAt(null);
         roomMemberRepository.save(member);
     }

@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS room_members (
     nickname        VARCHAR(60),
     folder_status   VARCHAR(20) NOT NULL DEFAULT 'INBOX' CHECK (folder_status IN ('INBOX', 'REQUEST', 'ARCHIVED', 'RESTRICTED')),
     is_muted        BOOLEAN     NOT NULL DEFAULT FALSE,
+    marked_unread   BOOLEAN     NOT NULL DEFAULT FALSE,
     last_delivered_at TIMESTAMPTZ,
     last_read_at    TIMESTAMPTZ,
     pinned_at       TIMESTAMPTZ,

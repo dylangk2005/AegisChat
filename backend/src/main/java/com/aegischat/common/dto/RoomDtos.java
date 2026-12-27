@@ -36,7 +36,9 @@ public final class RoomDtos {
             Instant peerMaxDeliveredAt,
             Instant peerMaxReadAt,
             boolean isMuted,
-            Instant pinnedAt
+            Instant pinnedAt,
+            int unreadCount,
+            boolean markedUnread
     ) {}
 
     public record RoomMemberDto(
@@ -48,7 +50,8 @@ public final class RoomDtos {
             FolderStatus folderStatus,
             boolean isMuted,
             Instant joinedAt,
-            Instant pinnedAt
+            Instant pinnedAt,
+            boolean markedUnread
     ) {}
 
     public record RoomMemberProfileDto(

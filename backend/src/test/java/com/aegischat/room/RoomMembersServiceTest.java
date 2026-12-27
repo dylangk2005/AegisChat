@@ -428,19 +428,80 @@ class RoomMembersServiceTest {
         }
         when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX)).thenReturn(fivePinned);
 
-        assertThatThrownBy(() -> service.updateMemberState(directId, haiId, null, null, true))
+        assertThatThrownBy(() -> service.updateMemberState(directId, haiId, null, null, true, null))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getStatus())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
 
         fivePinned.removeLast();
-        var pinned = service.updateMemberState(directId, haiId, null, true, true);
+        var pinned = service.updateMemberState(directId, haiId, null, true, true, null);
         assertThat(pinned.getPinnedAt()).isNotNull();
         assertThat(pinned.isMuted()).isTrue();
 
-        var unpinned = service.updateMemberState(directId, haiId, null, false, false);
+        var unpinned = service.updateMemberState(directId, haiId, null, false, false, null);
         assertThat(unpinned.getPinnedAt()).isNull();
         assertThat(unpinned.isMuted()).isFalse();
+    }
+
+    @Test
+    void listRoomDtos_computesUnreadCountAndRespectsMarkedUnread() {
+        UUID readRoomId = UUID.fromString("22222222-2222-4222-8222-000000000020");
+        UUID unreadRoomId = UUID.fromString("22222222-2222-4222-8222-000000000021");
+
+        RoomMemberEntity mRead = member(readRoomId, haiId, MemberRole.MEMBER);
+        mRead.setLastReadAt(Instant.parse("2026-12-26T16:00:00Z"));
+        mRead.setMarkedUnread(true);
+        RoomMemberEntity mUnread = member(unreadRoomId, haiId, MemberRole.MEMBER);
+        mUnread.setLastReadAt(Instant.parse("2026-12-26T12:00:00Z"));
+
+        ChatRoomEntity rRead = ChatRoomEntity.builder().id(readRoomId).roomType(RoomType.GROUP).name("Read")
+                .createdAt(Instant.parse("2026-12-20T09:00:00Z")).build();
+        ChatRoomEntity rUnread = ChatRoomEntity.builder().id(unreadRoomId).roomType(RoomType.GROUP).name("Unread")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX)).thenReturn(List.of(mRead, mUnread));
+        when(chatRoomRepository.findAllById(any())).thenReturn(List.of(rRead, rUnread));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(List.of(mRead, mUnread));
+
+        ChatMessageDocument readDoc = ChatMessageDocument.builder()
+                .id("u1").roomId(readRoomId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.TEXT).moderationStatus(ModerationStatus.SAFE)
+                .textContent("Seen").createdAt(Instant.parse("2026-12-26T15:00:00Z")).build();
+        ChatMessageDocument unreadDoc = ChatMessageDocument.builder()
+                .id("u2").roomId(unreadRoomId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.TEXT).moderationStatus(ModerationStatus.SAFE)
+                .textContent("New").createdAt(Instant.parse("2026-12-26T16:30:00Z")).build();
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of(readDoc, unreadDoc));
+        when(chatMessageRepository.countByRoomIdAndSenderIdNotAndCreatedAtAfter(
+                unreadRoomId.toString(), haiId.toString(), Instant.parse("2026-12-26T12:00:00Z")
+        )).thenReturn(4L);
+
+        List<ChatRoomDto> result = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(result).extracting(ChatRoomDto::id).containsExactly(unreadRoomId, readRoomId);
+        assertThat(result.get(0).unreadCount()).isEqualTo(4);
+        assertThat(result.get(0).markedUnread()).isFalse();
+        assertThat(result.get(1).unreadCount()).isZero();
+        assertThat(result.get(1).markedUnread()).isTrue();
+    }
+
+    @Test
+    void markUnreadAndMarkRead_persistsAndAdvancesLastReadAt() {
+        RoomMemberEntity m = member(directId, haiId, MemberRole.MEMBER);
+        m.setFolderStatus(FolderStatus.INBOX);
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(m));
+        when(roomMemberRepository.save(any(RoomMemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var marked = service.updateMemberState(directId, haiId, null, null, null, true);
+        assertThat(marked.isMarkedUnread()).isTrue();
+
+        var cleared = service.updateMemberState(directId, haiId, null, null, null, false);
+        assertThat(cleared.isMarkedUnread()).isFalse();
+        assertThat(cleared.getLastReadAt()).isNotNull();
+
+        m.setMarkedUnread(true);
+        var readRes = service.markRead(directId, haiId);
+        assertThat(readRes).isPresent();
+        assertThat(readRes.get().isMarkedUnread()).isFalse();
     }
 
     @Test

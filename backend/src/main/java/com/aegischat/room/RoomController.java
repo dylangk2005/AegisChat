@@ -38,7 +38,12 @@ public class RoomController {
 
     public record CreateRoomRequest(RoomType roomType, String name, List<UUID> memberIds) {}
 
-    public record UpdateMemberStateRequest(FolderStatus folderStatus, Boolean isMuted, Boolean isPinned) {}
+    public record UpdateMemberStateRequest(
+            FolderStatus folderStatus,
+            Boolean isMuted,
+            Boolean isPinned,
+            Boolean markedUnread
+    ) {}
 
     public record AddMembersRequest(List<UUID> memberIds) {}
 
@@ -221,7 +226,7 @@ public class RoomController {
             @RequestBody UpdateMemberStateRequest req
     ) {
         var member = roomService.updateMemberState(
-                roomId, claims.userId(), req.folderStatus(), req.isMuted(), req.isPinned()
+                roomId, claims.userId(), req.folderStatus(), req.isMuted(), req.isPinned(), req.markedUnread()
         );
         return ResponseEntity.ok(roomMapper.toRoomMemberDto(member));
     }
