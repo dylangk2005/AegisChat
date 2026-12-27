@@ -57,9 +57,24 @@ export function getRoomAvatarUrl(roomId?: string | null, avatarObjectKey?: strin
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code: string;
+  numericCode?: number;
+  traceId?: string;
+  details?: Record<string, unknown>;
+  constructor(
+    status: number,
+    message: string,
+    code = "SYSTEM_INTERNAL_ERROR",
+    numericCode?: number,
+    traceId?: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.numericCode = numericCode;
+    this.traceId = traceId;
+    this.details = details;
   }
 }
 
@@ -117,13 +132,28 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
 
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let code = "SYSTEM_INTERNAL_ERROR";
+    let numericCode: number | undefined;
+    let traceId: string | undefined;
+    let details: Record<string, unknown> | undefined;
     try {
-      const data = (await res.json()) as { message?: string; error?: string };
+      const data = (await res.json()) as {
+        message?: string;
+        error?: string;
+        code?: string;
+        numericCode?: number;
+        traceId?: string;
+        details?: Record<string, unknown>;
+      };
       msg = data.message || data.error || msg;
+      if (data.code) code = data.code;
+      if (typeof data.numericCode === "number") numericCode = data.numericCode;
+      if (data.traceId) traceId = data.traceId;
+      if (data.details && typeof data.details === "object") details = data.details;
     } catch {
       // keep status text
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, code, numericCode, traceId, details);
   }
   if (res.status === 204) {
     return undefined as T;

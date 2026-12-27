@@ -5,7 +5,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronDown, Eye, EyeOff } from "lucide-react";
-import { apiClient, apiStorage } from "@/services/apiClient";
+import { ApiError, apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 
@@ -49,14 +49,12 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
       onLoggedIn(auth.userProfile);
       navigate("/chat");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Đăng nhập thất bại.";
-      if (msg.startsWith("EMAIL_NOT_VERIFIED:")) {
-        const cleanMsg = msg.replace(/^EMAIL_NOT_VERIFIED:\s*/, "");
-        const matched = cleanMsg.match(/[^\s]+@[^\s]+/);
-        setUnverifiedEmail(matched ? matched[0] : usernameOrEmail.includes("@") ? usernameOrEmail.trim() : "");
-        setError(cleanMsg);
+      if (err instanceof ApiError && err.code === "AUTH_EMAIL_NOT_VERIFIED") {
+        const detailEmail = typeof err.details?.email === "string" ? err.details.email : "";
+        setUnverifiedEmail(detailEmail || (usernameOrEmail.includes("@") ? usernameOrEmail.trim() : ""));
+        setError(err.message);
       } else {
-        setError(msg);
+        setError(err instanceof Error ? err.message : "Đăng nhập thất bại.");
       }
     } finally {
       setLoading(false);

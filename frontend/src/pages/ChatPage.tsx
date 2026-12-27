@@ -60,7 +60,7 @@ import {
   X,
   XCircle
 } from "lucide-react";
-import { apiClient, apiStorage, getRoomAvatarUrl, getUserAvatarUrl } from "@/services/apiClient";
+import { ApiError, apiClient, apiStorage, getRoomAvatarUrl, getUserAvatarUrl } from "@/services/apiClient";
 import { stompService } from "@/services/stompClient";
 import type { ChatRoom, FolderStatus, FriendshipItem, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
@@ -1886,7 +1886,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       showZoneNotice("right", "Đã cập nhật ảnh nhóm thành công.", "success");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Không thể cập nhật ảnh nhóm.";
-      showZoneNotice("right", msg, msg.includes("chưa đạt chuẩn an toàn") ? "warning" : "error");
+      const isPolicyReject = err instanceof ApiError && err.code === "MEDIA_POLICY_REJECTED";
+      showZoneNotice("right", msg, isPolicyReject ? "warning" : "error");
     } finally {
       setUploadingRoomAvatar(false);
     }
@@ -1964,7 +1965,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       void refreshSidebar().catch(() => undefined);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Không thể cập nhật ảnh đại diện.";
-      const isPolicyReject = msg.includes("chưa đạt chuẩn an toàn");
+      const isPolicyReject = err instanceof ApiError && err.code === "MEDIA_POLICY_REJECTED";
       setProfileNotice({ text: msg, tone: isPolicyReject ? "warning" : "error" });
     } finally {
       setUploadingAvatar(false);
