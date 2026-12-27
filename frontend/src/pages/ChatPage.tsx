@@ -34,6 +34,7 @@ import {
   LogOut,
   Mail,
   MailOpen,
+  Maximize2,
   Menu,
   MessageSquare,
   Moon,
@@ -65,6 +66,7 @@ import type { ChatRoom, FolderStatus, FriendshipItem, RoomMemberProfile, UserPro
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
 import { ImageMessageBubble } from "@/components/chat/image/ImageMessageBubble";
 import { VideoMessageBubble } from "@/components/chat/video/VideoMessageBubble";
+import { MediaLightbox, type LightboxMediaItem } from "@/components/chat/MediaLightbox";
 import { AppealModal } from "@/components/chat/image/AppealModal";
 import { AdminPortalOverlay } from "@/components/admin/AdminPortalOverlay";
 
@@ -327,6 +329,85 @@ function renderHighlightedText(text: string, query: string, isActiveMatch: boole
   return nodes;
 }
 
+function toSafeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function splitTrailingUrlPunctuation(rawUrl: string): { url: string; trailing: string } {
+  let url = rawUrl;
+  let trailing = "";
+  while (url.length > 0) {
+    const ch = url[url.length - 1];
+    if (ch === "." || ch === "," || ch === ";" || ch === ":" || ch === "!" || ch === "?") {
+      trailing = ch + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (ch === ")") {
+      const openCount = (url.match(/\(/g) || []).length;
+      const closeCount = (url.match(/\)/g) || []).length;
+      if (closeCount > openCount) {
+        trailing = ch + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { url, trailing };
+}
+
+function renderMessageTextWithLinks(text: string, query: string, isActiveMatch: boolean) {
+  if (!text) return text;
+  const urlPattern = /https?:\/\/[^\s<>"']+/gi;
+  const nodes: Array<string | JSX.Element | Array<string | JSX.Element>> = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let tokenIdx = 0;
+  while ((match = urlPattern.exec(text)) !== null) {
+    const start = match.index;
+    const rawMatched = match[0];
+    if (start > lastIndex) {
+      nodes.push(renderHighlightedText(text.slice(lastIndex, start), query, isActiveMatch));
+    }
+    const { url: cleanUrl, trailing } = splitTrailingUrlPunctuation(rawMatched);
+    const safeHref = toSafeHttpUrl(cleanUrl);
+    if (safeHref) {
+      nodes.push(
+        <a
+          key={`url-${start}-${tokenIdx}`}
+          href={safeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="msg-inline-link"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {renderHighlightedText(cleanUrl, query, isActiveMatch)}
+        </a>
+      );
+      if (trailing) {
+        nodes.push(renderHighlightedText(trailing, query, isActiveMatch));
+      }
+    } else {
+      nodes.push(renderHighlightedText(rawMatched, query, isActiveMatch));
+    }
+    lastIndex = start + rawMatched.length;
+    tokenIdx += 1;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(renderHighlightedText(text.slice(lastIndex), query, isActiveMatch));
+  }
+  return nodes;
+}
+
 function formatMonthLabel(iso?: string | null): string {
   if (!iso) return "Gần đây";
   const d = new Date(iso);
@@ -546,6 +627,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [mutualGroups, setMutualGroups] = useState<ChatRoom[]>([]);
   const [loadingMutualGroups, setLoadingMutualGroups] = useState(false);
   const [avatarLightboxUrl, setAvatarLightboxUrl] = useState<string | null>(null);
+  const [mediaLightbox, setMediaLightbox] = useState<{
+    items: LightboxMediaItem[];
+    index: number;
+  } | null>(null);
 
   // Core Data
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
@@ -830,6 +915,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setInChatSearchQuery("");
     setShowScrollDown(false);
     setReceiptPopoverOpen(false);
+    setMediaLightbox(null);
     if (selectedRoom.themeColor) {
       setRoomTheme(selectedRoom.themeColor);
     }
@@ -2065,6 +2151,75 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         null,
       isOwner: false
     });
+  };
+
+  const openMediaLightbox = (targetMsg: ChatMessageView, sourceList: ChatMessageView[]) => {
+    const status = String(targetMsg.moderationStatus || "");
+    const targetIsSafe = status === "SAFE" || status === "OVERRIDDEN_SAFE";
+    if (
+      !targetMsg.mediaUrl ||
+      status === "BLOCKED" ||
+      status === "OVERRIDDEN_BLOCKED" ||
+      status === "PENDING" ||
+      (isMinor && !targetIsSafe)
+    ) {
+      return;
+    }
+
+    const viewableMessages = sourceList.filter((m) => {
+      if (m.messageType !== "IMAGE" && m.messageType !== "VIDEO") return false;
+      if (!m.mediaUrl) return false;
+      const st = String(m.moderationStatus || "");
+      const isSafe = st === "SAFE" || st === "OVERRIDDEN_SAFE";
+      return isSafe || m.id === targetMsg.id;
+    });
+
+    const items: LightboxMediaItem[] = viewableMessages.map((m) => {
+      const member = roomMembers.find((rm) => rm.userId === m.senderId);
+      const senderName =
+        m.senderId === user.id
+          ? "Bạn"
+          : nicknameByUserId[m.senderId] ||
+            member?.displayName ||
+            userDirectory[m.senderId]?.displayName ||
+            "Thành viên";
+      return {
+        id: m.id,
+        kind: m.messageType === "VIDEO" ? "VIDEO" : "IMAGE",
+        url: m.mediaUrl as string,
+        senderName,
+        timestampLabel: formatTimeShort(m.createdAt)
+      };
+    });
+
+    const targetIndex = Math.max(
+      0,
+      viewableMessages.findIndex((m) => m.id === targetMsg.id)
+    );
+    if (items.length === 0) return;
+    setMediaLightbox({ items, index: targetIndex });
+  };
+
+  const handleDownloadLightboxMedia = async (item: LightboxMediaItem) => {
+    if (!selectedRoom) return;
+    try {
+      const { downloadUrl, fileName } = await apiClient.getMessageDownloadUrl(
+        selectedRoom.id,
+        item.id
+      );
+      const anchor = document.createElement("a");
+      anchor.href = downloadUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (err) {
+      showZoneNotice(
+        "center",
+        err instanceof Error ? err.message : "Không thể tải xuống phương tiện.",
+        "error"
+      );
+    }
   };
 
   const safeMediaItems = messages.filter(
@@ -4088,12 +4243,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                               message={m}
                               viewer={user}
                               onAppealOrReport={(msg, type) => setAppealTarget({ message: msg, type })}
+                              onOpenLightbox={(msg) => openMediaLightbox(msg, messages)}
                             />
                           ) : (
                             <VideoMessageBubble
                               message={m}
                               viewer={user}
                               onAppealOrReport={(msg, type) => setAppealTarget({ message: msg, type })}
+                              onOpenLightbox={(msg) => openMediaLightbox(msg, messages)}
                             />
                           )
                         ) : (
@@ -4102,21 +4259,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             title={formatTimeShort(m.createdAt)}
                           >
                             <p className="whitespace-pre-wrap">
-                              {renderHighlightedText(
+                              {renderMessageTextWithLinks(
                                 m.textContent || "",
                                 inChatSearchOpen ? inChatSearchQuery : "",
                                 isActiveSearchMatch
                               )}
                             </p>
-                            {m.extractedLinks && m.extractedLinks.length > 0 && (
-                              <div className="flex flex-wrap gap-1 pt-1">
-                                {m.extractedLinks.map((lnk) => (
-                                  <span key={lnk} className="rounded bg-black/15 px-1.5 py-0.5 mono text-[10px]">
-                                    {lnk}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         )}
                       </div>
@@ -4911,7 +5059,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <div className="month-label">{month}</div>
                       <div className="media-grid-3">
                         {items.map((m) => (
-                          <div key={m.id} className="media-tile" title="Phương tiện an toàn">
+                          <button
+                            key={m.id}
+                            type="button"
+                            className="media-tile"
+                            title={m.messageType === "VIDEO" ? "Xem video phóng to" : "Xem ảnh phóng to"}
+                            onClick={() => openMediaLightbox(m, safeMediaItems)}
+                          >
                             {m.messageType === "IMAGE" && m.mediaUrl ? (
                               <img src={m.mediaUrl} alt="Ảnh an toàn" className="h-full w-full object-cover" />
                             ) : (
@@ -4924,7 +5078,10 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                                 )}
                               </div>
                             )}
-                          </div>
+                            <span className="media-tile-hover" aria-hidden="true">
+                              <Maximize2 className="h-4 w-4" />
+                            </span>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -4950,9 +5107,18 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     <div key={month} className="mb-3">
                       <div className="month-label">{month}</div>
                       {links.map((lnk, idx) => {
+                        const safeHref = toSafeHttpUrl(lnk.startsWith("http") ? lnk : `https://${lnk}`);
+                        if (!safeHref) return null;
                         const cleanHost = lnk.replace(/^https?:\/\//, "").split("/")[0] || "L";
                         return (
-                          <div key={`${lnk}-${idx}`} className="link-row">
+                          <a
+                            key={`${lnk}-${idx}`}
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="link-row link-row-anchor"
+                            title="Mở liên kết trong tab mới"
+                          >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span className="link-icon">{cleanHost[0]?.toUpperCase() || <Link2 className="h-4 w-4" />}</span>
                               <div className="min-w-0">
@@ -4962,17 +5128,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                                 </div>
                               </div>
                             </div>
-                            <a
-                              href={lnk.startsWith("http") ? lnk : `https://${lnk}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="icon-circle"
+                            <span
+                              className="icon-circle shrink-0"
                               style={{ width: 30, height: 30 }}
-                              title="Mở liên kết"
+                              aria-hidden="true"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
+                            </span>
+                          </a>
                         );
                       })}
                     </div>
@@ -5735,6 +5898,18 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </button>
           )}
         </div>
+      )}
+
+      {mediaLightbox && (
+        <MediaLightbox
+          items={mediaLightbox.items}
+          activeIndex={mediaLightbox.index}
+          onChangeIndex={(nextIndex) =>
+            setMediaLightbox((cur) => (cur ? { ...cur, index: nextIndex } : null))
+          }
+          onClose={() => setMediaLightbox(null)}
+          onDownload={handleDownloadLightboxMedia}
+        />
       )}
 
       {avatarLightboxUrl && (

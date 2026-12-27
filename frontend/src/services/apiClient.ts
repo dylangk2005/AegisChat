@@ -172,6 +172,10 @@ export const apiClient = {
     }),
   listMessages: (roomId: string, size = 50) =>
     request<ChatMessageView[]>(`/api/v1/rooms/${roomId}/messages?size=${size}`),
+  getMessageDownloadUrl: (roomId: string, messageId: string) =>
+    request<{ downloadUrl: string; fileName: string }>(
+      `/api/v1/rooms/${roomId}/messages/${messageId}/download-url`
+    ),
   updateMemberState: (
     roomId: string,
     folderStatus?: FolderStatus,
