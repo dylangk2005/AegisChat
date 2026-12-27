@@ -159,6 +159,7 @@ export const apiClient = {
 
   // Rooms & Media
   listRooms: (folder: FolderStatus = "INBOX") => request<ChatRoom[]>(`/api/v1/rooms?folder=${folder}`),
+  listMutualGroups: (targetUserId: string) => request<ChatRoom[]>(`/api/v1/rooms/mutual/${targetUserId}`),
   createRoom: (roomType: "DIRECT" | "GROUP", name: string | null, memberIds: string[]) =>
     request<ChatRoom>("/api/v1/rooms", {
       method: "POST",

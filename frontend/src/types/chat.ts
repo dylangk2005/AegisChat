@@ -55,6 +55,12 @@ export interface FriendshipItem {
   updatedAt: string;
 }
 
+export interface GroupMemberAvatar {
+  userId: string;
+  displayName: string;
+  avatarObjectKey?: string | null;
+}
+
 export interface ChatRoom {
   id: string;
   roomType: RoomType;
@@ -75,6 +81,8 @@ export interface ChatRoom {
   pinnedAt?: string | null;
   unreadCount?: number;
   markedUnread?: boolean;
+  memberCount?: number;
+  memberPreviews?: GroupMemberAvatar[];
   peerUserId?: string | null;
 }
 

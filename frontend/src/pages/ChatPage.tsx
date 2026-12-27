@@ -17,9 +17,12 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
+  Copy,
   Crown,
   ExternalLink,
   FileText,
@@ -34,7 +37,6 @@ import {
   Menu,
   MessageSquare,
   Moon,
-  MoreHorizontal,
   MoreVertical,
   Palette,
   Paperclip,
@@ -264,6 +266,67 @@ function sortRoomsByRecent(list: ChatRoom[]): ChatRoom[] {
   });
 }
 
+function stripViChar(ch: string): string {
+  if (ch === "đ" || ch === "Đ") return "d";
+  return ch
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function findDiacriticInsensitiveRanges(text: string, query: string): Array<[number, number]> {
+  const cleanQ = Array.from(query.trim()).map(stripViChar).join("");
+  if (!cleanQ) return [];
+  const origChars = Array.from(text);
+  let normStr = "";
+  const charToOrigStart: number[] = [];
+  const charToOrigEnd: number[] = [];
+  let cursor = 0;
+  for (const ch of origChars) {
+    const stripped = stripViChar(ch);
+    const nextCursor = cursor + ch.length;
+    for (let i = 0; i < stripped.length; i++) {
+      normStr += stripped[i];
+      charToOrigStart.push(cursor);
+      charToOrigEnd.push(nextCursor);
+    }
+    cursor = nextCursor;
+  }
+  const ranges: Array<[number, number]> = [];
+  let pos = 0;
+  while (pos <= normStr.length - cleanQ.length) {
+    const idx = normStr.indexOf(cleanQ, pos);
+    if (idx === -1) break;
+    const endIdx = idx + cleanQ.length - 1;
+    ranges.push([charToOrigStart[idx], charToOrigEnd[endIdx]]);
+    pos = idx + Math.max(1, cleanQ.length);
+  }
+  return ranges;
+}
+
+function renderHighlightedText(text: string, query: string, isActiveMatch: boolean) {
+  if (!query.trim()) return text;
+  const ranges = findDiacriticInsensitiveRanges(text, query);
+  if (ranges.length === 0) return text;
+  const nodes: Array<string | JSX.Element> = [];
+  let last = 0;
+  ranges.forEach(([start, end], i) => {
+    if (start > last) {
+      nodes.push(text.slice(last, start));
+    }
+    nodes.push(
+      <mark key={`${start}-${end}-${i}`} className={`search-hl ${isActiveMatch ? "active" : ""}`}>
+        {text.slice(start, end)}
+      </mark>
+    );
+    last = end;
+  });
+  if (last < text.length) {
+    nodes.push(text.slice(last));
+  }
+  return nodes;
+}
+
 function formatMonthLabel(iso?: string | null): string {
   if (!iso) return "Gần đây";
   const d = new Date(iso);
@@ -414,6 +477,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   // Real group members & Add Member right drawer
   const [roomMembers, setRoomMembers] = useState<RoomMemberProfile[]>([]);
+  const [roomMembersRoomId, setRoomMembersRoomId] = useState<string | null>(null);
   const [rightAddMemberOpen, setRightAddMemberOpen] = useState(false);
   const [addMemberFilter, setAddMemberFilter] = useState("");
   const [selectedNewMembers, setSelectedNewMembers] = useState<string[]>([]);
@@ -477,6 +541,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [mediaKindFilter, setMediaKindFilter] = useState<"all" | "image" | "video">("all");
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatSearchQuery, setInChatSearchQuery] = useState("");
+  const [activeSearchMatchIdx, setActiveSearchMatchIdx] = useState(0);
+  const messageNodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [mutualGroups, setMutualGroups] = useState<ChatRoom[]>([]);
+  const [loadingMutualGroups, setLoadingMutualGroups] = useState(false);
+  const [avatarLightboxUrl, setAvatarLightboxUrl] = useState<string | null>(null);
 
   // Core Data
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
@@ -783,10 +852,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       void apiClient.markRoomRead(selectedRoom.id).catch(() => undefined);
       stompService.sendRead(selectedRoom.id);
     }
+    let cancelled = false;
+    setRoomMembers([]);
+    setRoomMembersRoomId(null);
     void apiClient
       .listRoomMembers(selectedRoom.id)
       .then((members) => {
+        if (cancelled) return;
         setRoomMembers(members);
+        setRoomMembersRoomId(selectedRoom.id);
         const drafts: Record<string, string> = {};
         members.forEach((m) => {
           drafts[m.userId] = m.nickname || "";
@@ -802,8 +876,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           }))
         );
       })
-      .catch(() => setRoomMembers([]));
+      .catch(() => {
+        if (cancelled) return;
+        setRoomMembers([]);
+        setRoomMembersRoomId(null);
+      });
     return () => {
+      cancelled = true;
       if (typingRoomRef.current) {
         stompService.sendTyping(typingRoomRef.current, false);
         typingRoomRef.current = null;
@@ -1096,6 +1175,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        setAvatarLightboxUrl(null);
         setContextMenu(null);
         if (!confirmBusy) {
           setConfirmAction(null);
@@ -1238,6 +1318,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     setSelectedRoom(null);
     setMessages([]);
     setRoomMembers([]);
+    setRoomMembersRoomId(null);
     setProfileMember(null);
     setRightOpen(false);
     setMobileChatOpen(false);
@@ -1908,11 +1989,83 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     return !q || (r.name || "Trò chuyện 1-1").toLowerCase().includes(q);
   });
 
-  const filteredMessages = useMemo(() => {
-    const q = inChatSearchQuery.trim().toLowerCase();
-    if (!q) return messages;
-    return messages.filter((m) => (m.textContent || "").toLowerCase().includes(q));
-  }, [messages, inChatSearchQuery]);
+  const matchedMessageIds = useMemo(() => {
+    if (!inChatSearchOpen || !inChatSearchQuery.trim()) return [] as string[];
+    return messages
+      .filter((m) => findDiacriticInsensitiveRanges(m.textContent || "", inChatSearchQuery).length > 0)
+      .map((m) => m.id);
+  }, [messages, inChatSearchOpen, inChatSearchQuery]);
+
+  const activeMatchedMessageId =
+    matchedMessageIds.length > 0
+      ? matchedMessageIds[Math.min(activeSearchMatchIdx, matchedMessageIds.length - 1)]
+      : null;
+
+  useEffect(() => {
+    if (matchedMessageIds.length > 0) {
+      setActiveSearchMatchIdx(matchedMessageIds.length - 1);
+    } else {
+      setActiveSearchMatchIdx(0);
+    }
+  }, [inChatSearchQuery, selectedRoom?.id, matchedMessageIds.length]);
+
+  useEffect(() => {
+    if (!inChatSearchOpen || !inChatSearchQuery.trim() || !activeMatchedMessageId) return;
+    const node = messageNodeRefs.current[activeMatchedMessageId];
+    node?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [inChatSearchOpen, inChatSearchQuery, activeMatchedMessageId]);
+
+  const stepSearchMatch = (delta: number) => {
+    const len = matchedMessageIds.length;
+    if (len === 0) return;
+    setActiveSearchMatchIdx((prev) => (prev + delta + len) % len);
+  };
+
+  useEffect(() => {
+    if (!profileMember) {
+      setMutualGroups([]);
+      setLoadingMutualGroups(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingMutualGroups(true);
+    apiClient
+      .listMutualGroups(profileMember.id)
+      .then((list) => {
+        if (!cancelled) setMutualGroups(list);
+      })
+      .catch(() => {
+        if (!cancelled) setMutualGroups([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMutualGroups(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileMember?.id]);
+
+  const openDirectPeerProfile = () => {
+    if (!selectedRoom || selectedRoom.roomType === "GROUP") return;
+    const pid = peerUserForDirect?.id || selectedRoom.peerUserId;
+    if (!pid) return;
+    const dirInfo = userDirectory[pid];
+    const memberInfo = roomMembers.find((mb) => mb.userId === pid);
+    setRightUserMenuOpen(false);
+    setRightOpen(true);
+    setProfileMember({
+      id: pid,
+      displayName: memberInfo?.displayName || peerUserForDirect?.displayName || dirInfo?.displayName || roomDisplayName,
+      username: memberInfo?.username || peerUserForDirect?.username || dirInfo?.username || "user",
+      avatarObjectKey:
+        memberInfo?.avatarObjectKey ||
+        selectedRoom.avatarObjectKey ||
+        peerUserForDirect?.avatarObjectKey ||
+        dirInfo?.avatarObjectKey ||
+        null,
+      isOwner: false
+    });
+  };
 
   const safeMediaItems = messages.filter(
     (m) =>
@@ -2018,6 +2171,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     try {
       const updated = await apiClient.addRoomMembers(selectedRoom.id, selectedNewMembers);
       setRoomMembers(updated);
+      void refreshRoomLists().catch(() => undefined);
       setRightAddMemberOpen(false);
       setSelectedNewMembers([]);
       setAddMemberFilter("");
@@ -2057,11 +2211,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       if (confirmAction.kind === "kick" && selectedRoom && confirmAction.targetId) {
         const updated = await apiClient.removeRoomMember(selectedRoom.id, confirmAction.targetId);
         setRoomMembers(updated);
+        void refreshRoomLists().catch(() => undefined);
         if (profileMember?.id === confirmAction.targetId) setProfileMember(null);
         showZoneNotice("right", `Đã mời ${confirmAction.targetName} ra khỏi nhóm.`, "success");
       } else if (confirmAction.kind === "transfer" && selectedRoom && confirmAction.targetId) {
         const updated = await apiClient.transferRoomOwner(selectedRoom.id, confirmAction.targetId);
         setRoomMembers(updated);
+        void refreshRoomLists().catch(() => undefined);
         if (profileMember?.id === confirmAction.targetId) {
           setProfileMember({ ...profileMember, isOwner: true });
         }
@@ -2173,9 +2329,37 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       );
     }
 
-    const total = roomMembersList.length;
+    const useLiveSelectedMembers = Boolean(
+      selectedRoom &&
+        roomObj?.id === selectedRoom.id &&
+        roomMembersRoomId === roomObj.id &&
+        roomMembers.length > 0
+    );
+    const sourceMembers = useLiveSelectedMembers
+      ? roomMembersList.map((m) => ({
+          id: m.id,
+          displayName: m.displayName.replace(/\s*\(Bạn\)\s*$/, ""),
+          avatarObjectKey: m.avatarObjectKey || (m.id === user.id ? user.avatarObjectKey : userDirectory[m.id]?.avatarObjectKey)
+        }))
+      : roomObj?.memberPreviews && roomObj.memberPreviews.length > 0
+        ? roomObj.memberPreviews.map((m) => ({
+            id: m.userId,
+            displayName: m.displayName,
+            avatarObjectKey: m.avatarObjectKey || (m.userId === user.id ? user.avatarObjectKey : userDirectory[m.userId]?.avatarObjectKey)
+          }))
+        : [
+            {
+              id: user.id,
+              displayName: user.displayName,
+              avatarObjectKey: user.avatarObjectKey
+            }
+          ];
+
+    const total = useLiveSelectedMembers
+      ? sourceMembers.length
+      : Math.max(sourceMembers.length, roomObj?.memberCount ?? sourceMembers.length);
     const hasOverflow = total >= 5;
-    const shownMembers = roomMembersList.slice(0, hasOverflow ? 3 : Math.min(4, total));
+    const shownMembers = sourceMembers.slice(0, hasOverflow ? 3 : Math.min(4, total));
     const layoutClass =
       total <= 1 ? "ga-count-1" : total === 2 ? "ga-count-2" : total === 3 ? "ga-count-3" : "ga-count-4";
     const resolvedFont =
@@ -2189,15 +2373,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
     return (
       <div className={`group-avatar ${layoutClass}`} style={{ width: size, height: size, fontSize: resolvedFont }}>
-        {shownMembers.map((m) => {
-          const cleanName = m.displayName.replace(/\s*\(Bạn\)\s*$/, "");
-          const key = m.avatarObjectKey || (m.id === user.id ? user.avatarObjectKey : userDirectory[m.id]?.avatarObjectKey);
-          return (
-            <span key={m.id} className={`ga-cell ${avatarToneClass(m.id)}`}>
-              {renderAvatarContent(m.id, cleanName, key)}
-            </span>
-          );
-        })}
+        {shownMembers.map((m) => (
+          <span key={m.id} className={`ga-cell ${avatarToneClass(m.id)}`}>
+            {renderAvatarContent(m.id, m.displayName, m.avatarObjectKey)}
+          </span>
+        ))}
         {hasOverflow && (
           <span className="ga-cell ga-count">{`+${total - 3}`}</span>
         )}
@@ -2433,26 +2613,6 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                           );
                         })()}
                       </div>
-                    </button>
-                    <button
-                      type="button"
-                      className={`chat-item-more-btn ${isCtxOpen ? "open" : ""}`}
-                      title="Tùy chọn đoạn chat"
-                      onClick={(e) => {
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        openRoomContextMenu(
-                          {
-                            preventDefault: () => e.preventDefault(),
-                            stopPropagation: () => e.stopPropagation(),
-                            clientX: rect.left,
-                            clientY: rect.bottom + 4
-                          },
-                          r,
-                          "INBOX"
-                        );
-                      }}
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
                     </button>
                   </div>
                 );
@@ -3562,13 +3722,52 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   placeholder="Tìm kiếm tin nhắn trong đoạn chat này..."
                   value={inChatSearchQuery}
                   onChange={(e) => setInChatSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      stepSearchMatch(e.shiftKey ? 1 : -1);
+                    } else if (e.key === "Escape") {
+                      setInChatSearchOpen(false);
+                      setInChatSearchQuery("");
+                    }
+                  }}
                   autoFocus
                 />
               </div>
+              {inChatSearchQuery.trim() && (
+                <div className="inchat-search-meta">
+                  <span className="inchat-search-count">
+                    {matchedMessageIds.length > 0
+                      ? `${Math.min(activeSearchMatchIdx, matchedMessageIds.length - 1) + 1} / ${matchedMessageIds.length}`
+                      : "0 / 0"}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-circle"
+                    style={{ width: 26, height: 26 }}
+                    disabled={matchedMessageIds.length === 0}
+                    title="Kết quả cũ hơn (Enter)"
+                    onClick={() => stepSearchMatch(-1)}
+                  >
+                    <ChevronUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-circle"
+                    style={{ width: 26, height: 26 }}
+                    disabled={matchedMessageIds.length === 0}
+                    title="Kết quả mới hơn (Shift + Enter)"
+                    onClick={() => stepSearchMatch(1)}
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="icon-circle"
                 style={{ width: 28, height: 28 }}
+                title="Đóng tìm kiếm (Esc)"
                 onClick={() => {
                   setInChatSearchOpen(false);
                   setInChatSearchQuery("");
@@ -3797,14 +3996,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   {isGroupRoom ? (
                     renderGroupAvatar(56, 10.5, false)
                   ) : (
-                    <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 52, height: 52, fontSize: 17 }}>
+                    <button
+                      type="button"
+                      className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`}
+                      style={{ width: 52, height: 52, fontSize: 17, border: "none", cursor: "pointer" }}
+                      title="Xem hồ sơ người dùng"
+                      onClick={openDirectPeerProfile}
+                    >
                       {renderAvatarContent(
                         selectedRoom?.peerUserId,
                         roomDisplayName,
                         selectedRoom?.avatarObjectKey ||
                           (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
                       )}
-                    </div>
+                    </button>
                   )}
                   <div className="font-bold text-[15px]">{roomDisplayName}</div>
                   {!isGroupRoom && (
@@ -3836,9 +4041,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 </div>
               )}
 
-              {filteredMessages.map((m, idx) => {
+              {messages.map((m, idx) => {
                 const mine = m.senderId === user.id;
-                const prevMsg = idx > 0 ? filteredMessages[idx - 1] : null;
+                const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                const isActiveSearchMatch =
+                  inChatSearchOpen && Boolean(inChatSearchQuery.trim()) && m.id === activeMatchedMessageId;
                 const showTimeDivider =
                   !prevMsg ||
                   new Date(m.createdAt).getTime() - new Date(prevMsg.createdAt).getTime() > 10 * 60 * 1000;
@@ -3849,7 +4056,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   : nicknameByUserId[m.senderId] || senderRealName;
 
                 return (
-                  <div key={m.id} className="flex flex-col gap-2">
+                  <div
+                    key={m.id}
+                    ref={(el) => {
+                      messageNodeRefs.current[m.id] = el;
+                    }}
+                    className="flex flex-col gap-2"
+                  >
                     {showTimeDivider && <div className="time-divider">{formatTimeShort(m.createdAt)}</div>}
                     <div className={`msg-group msg-pop ${mine ? "me" : "them"}`}>
                       {!mine && (
@@ -3884,8 +4097,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             />
                           )
                         ) : (
-                          <div className={`bubble ${mine ? "me" : "them"}`} title={formatTimeShort(m.createdAt)}>
-                            <p className="whitespace-pre-wrap">{m.textContent}</p>
+                          <div
+                            className={`bubble ${mine ? "me" : "them"} ${isActiveSearchMatch ? "search-match-active" : ""}`}
+                            title={formatTimeShort(m.createdAt)}
+                          >
+                            <p className="whitespace-pre-wrap">
+                              {renderHighlightedText(
+                                m.textContent || "",
+                                inChatSearchOpen ? inChatSearchQuery : "",
+                                isActiveSearchMatch
+                              )}
+                            </p>
                             {m.extractedLinks && m.extractedLinks.length > 0 && (
                               <div className="flex flex-wrap gap-1 pt-1">
                                 {m.extractedLinks.map((lnk) => (
@@ -3899,7 +4121,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         )}
                       </div>
                     </div>
-                    {idx === filteredMessages.length - 1 && (mine || isGroupRoom) && (() => {
+                    {idx === messages.length - 1 && (mine || isGroupRoom) && (() => {
                       const msgMs = new Date(m.createdAt).getTime();
                       const others = roomMembers.filter(
                         (mb) => mb.userId !== m.senderId && mb.userId !== user.id
@@ -4326,6 +4548,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       <button
                         type="button"
                         className="member-menu-item"
+                        onClick={openDirectPeerProfile}
+                      >
+                        <UserIcon className="h-4 w-4" />
+                        <span>Xem hồ sơ</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="member-menu-item"
                         onClick={() => {
                           setRightUserMenuOpen(false);
                           void handleMoveRoomFolder(selectedRoom.id, "RESTRICTED", "Đã hạn chế tài khoản này.", "right");
@@ -4376,7 +4606,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
           {renderNoticeBanner(rightNotice, "zone-notice right-zone-notice", () => clearZoneNotice("right"))}
 
-          <div className="right-profile">
+          <div
+            className={`right-profile ${!isGroupRoom && selectedRoom ? "right-profile-clickable" : ""}`}
+            title={!isGroupRoom && selectedRoom ? "Xem hồ sơ người dùng" : undefined}
+            onClick={() => {
+              if (!isGroupRoom && selectedRoom) {
+                openDirectPeerProfile();
+              }
+            }}
+          >
             {isGroupRoom ? (
               renderGroupAvatar(74, 14, false)
             ) : (
@@ -4395,6 +4633,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 {isGroupRoom ? `${roomMembersList.length} thành viên` : "Đang hoạt động"}
               </div>
+              {!isGroupRoom && selectedRoom && (
+                <div className="right-profile-hint mt-1">Xem hồ sơ</div>
+              )}
             </div>
           </div>
 
@@ -4875,7 +5116,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           </div>
         </div>
 
-        {/* Ngăn kéo Hồ sơ thành viên */}
+        {/* Ngăn kéo Hồ sơ người dùng */}
         <div className={`right-pane-sub ${profileMember ? "active" : ""}`}>
           <div className="right-head">
             <div className="flex items-center gap-2">
@@ -4887,19 +5128,27 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="font-bold text-[15px]">Hồ sơ thành viên</span>
+              <span className="font-bold text-[15px]">Hồ sơ người dùng</span>
             </div>
           </div>
 
           {profileMember && (() => {
             const pIsFriend = friendUserIds.has(profileMember.id);
             const pAlreadySent = sentRequestIds.has(profileMember.id);
+            const inDirectWithPeer = !isGroupRoom && selectedRoom?.peerUserId === profileMember.id;
+            const hasRealAvatar = Boolean(profileMember.avatarObjectKey);
             return (
               <div className="right-scroll p-3 space-y-3">
                 <div className="right-profile" style={{ paddingTop: 12, paddingBottom: 8 }}>
                   <div
                     className={`aegis-avatar ${avatarToneClass(profileMember.id)}`}
-                    style={{ width: 74, height: 74, fontSize: 22 }}
+                    style={{ width: 74, height: 74, fontSize: 22, cursor: hasRealAvatar ? "zoom-in" : "default" }}
+                    title={hasRealAvatar ? "Xem ảnh đại diện" : undefined}
+                    onClick={() => {
+                      if (hasRealAvatar) {
+                        setAvatarLightboxUrl(getUserAvatarUrl(profileMember.id, profileMember.avatarObjectKey));
+                      }
+                    }}
                   >
                     {renderAvatarContent(
                       profileMember.id,
@@ -4910,38 +5159,54 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </div>
                   <div className="text-center">
                     <div className="font-bold text-base">{profileMember.displayName}</div>
-                    <div className="text-xs mono" style={{ color: "var(--text-secondary)" }}>
-                      @{profileMember.username}
+                    <div className="inline-flex items-center gap-1 mt-0.5">
+                      <span className="text-xs mono" style={{ color: "var(--text-secondary)" }}>
+                        @{profileMember.username}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-circle"
+                        style={{ width: 22, height: 22 }}
+                        title="Sao chép @username"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(`@${profileMember.username}`).catch(() => undefined);
+                          showZoneNotice("right", `Đã sao chép @${profileMember.username}.`, "info");
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
                     </div>
                   </div>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {profileMember.isOwner && <span className="owner-pill">Chủ phòng</span>}
                     <span className={`aegis-badge ${pIsFriend ? "badge-safe" : "badge-neutral"}`}>
-                      {pIsFriend ? "Bạn bè" : pAlreadySent ? "Đã gửi lời mời" : "Người lạ"}
+                      {pIsFriend ? "Bạn bè trên AegisChat" : pAlreadySent ? "Đã gửi lời mời kết bạn" : "Chưa kết bạn"}
                     </span>
                   </div>
                 </div>
 
                 <div className="drawer-card space-y-2">
-                  <button
-                    type="button"
-                    className="aegis-btn aegis-btn-primary w-full"
-                    style={{ height: 36 }}
-                    onClick={() => {
-                      const target = profileMember;
-                      setProfileMember(null);
-                      void handleOpenChatWithPeer(target.id, {
-                        id: target.id,
-                        username: target.username,
-                        displayName: target.displayName,
-                        avatarObjectKey: target.avatarObjectKey,
-                        accountType: "ADULT"
-                      });
-                    }}
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    <span>Nhắn tin riêng</span>
-                  </button>
+                  {!inDirectWithPeer && (
+                    <button
+                      type="button"
+                      className="aegis-btn aegis-btn-primary w-full"
+                      style={{ height: 36 }}
+                      onClick={() => {
+                        const target = profileMember;
+                        setProfileMember(null);
+                        void handleOpenChatWithPeer(target.id, {
+                          id: target.id,
+                          username: target.username,
+                          displayName: target.displayName,
+                          avatarObjectKey: target.avatarObjectKey,
+                          accountType: "ADULT"
+                        });
+                      }}
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                      <span>Nhắn tin riêng</span>
+                    </button>
+                  )}
 
                   {!pIsFriend ? (
                     <button
@@ -4952,7 +5217,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       onClick={() => void handleSendFriendRequest(profileMember.id, "right")}
                     >
                       <UserPlus className="h-4 w-4" />
-                      <span>{pAlreadySent ? "Đã gửi lời mời kết bạn" : "Kết bạn"}</span>
+                      <span>{pAlreadySent ? "Đã gửi lời mời kết bạn" : "Thêm bạn"}</span>
                     </button>
                   ) : (
                     <button
@@ -4976,21 +5241,56 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     type="button"
                     className="aegis-btn aegis-btn-subtle w-full"
                     style={{ height: 34, color: "var(--danger)" }}
-                    onClick={() => {
-                      const uObj: UserSearchItem = {
-                        id: profileMember.id,
-                        username: profileMember.username,
-                        displayName: profileMember.displayName,
-                        avatarObjectKey: profileMember.avatarObjectKey,
-                        accountType: "ADULT"
-                      };
-                      setBlockedUsers((prev) => (prev.some((x) => x.id === uObj.id) ? prev : [...prev, uObj]));
-                      showZoneNotice("right", `Đã chặn ${profileMember.displayName}.`, "warning");
-                    }}
+                    onClick={() =>
+                      setConfirmAction({
+                        kind: "block",
+                        targetId: profileMember.id,
+                        targetName: profileMember.displayName
+                      })
+                    }
                   >
                     <Ban className="h-4 w-4" />
                     <span>Chặn</span>
                   </button>
+                </div>
+
+                <div className="drawer-card space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: "var(--text-secondary)" }}>
+                    <Users className="h-3.5 w-3.5" />
+                    <span>Nhóm chung ({mutualGroups.length})</span>
+                  </div>
+                  {loadingMutualGroups ? (
+                    <p className="text-xs py-1" style={{ color: "var(--text-secondary)" }}>
+                      Đang tải nhóm chung...
+                    </p>
+                  ) : mutualGroups.length === 0 ? (
+                    <p className="text-xs py-1" style={{ color: "var(--text-secondary)" }}>
+                      Hai bạn chưa có nhóm chung nào.
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      {mutualGroups.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className="mutual-group-row"
+                          onClick={() => {
+                            setProfileMember(null);
+                            handleSelectRoom(g, "INBOX");
+                          }}
+                        >
+                          {renderGroupAvatar(34, 6.5, false, g)}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-[13px] truncate">{g.name || "Nhóm"}</div>
+                            <div className="text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
+                              {formatRoomSubtitle(g)}
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0" style={{ color: "var(--text-secondary)" }} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {isCurrentUserGroupOwner && profileMember.id !== user.id && (
@@ -5434,6 +5734,29 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               <span>Rời khỏi nhóm</span>
             </button>
           )}
+        </div>
+      )}
+
+      {avatarLightboxUrl && (
+        <div
+          className="avatar-lightbox-backdrop"
+          onClick={() => setAvatarLightboxUrl(null)}
+        >
+          <img
+            src={avatarLightboxUrl}
+            alt="Ảnh đại diện"
+            className="avatar-lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <button
+            type="button"
+            className="icon-circle"
+            style={{ position: "fixed", top: 18, right: 18, background: "rgba(15, 23, 42, 0.7)", color: "#FFFFFF" }}
+            aria-label="Đóng"
+            onClick={() => setAvatarLightboxUrl(null)}
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
       )}
 
