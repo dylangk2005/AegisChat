@@ -38,7 +38,7 @@ public class RoomController {
 
     public record CreateRoomRequest(RoomType roomType, String name, List<UUID> memberIds) {}
 
-    public record UpdateMemberStateRequest(FolderStatus folderStatus, Boolean isMuted) {}
+    public record UpdateMemberStateRequest(FolderStatus folderStatus, Boolean isMuted, Boolean isPinned) {}
 
     public record AddMembersRequest(List<UUID> memberIds) {}
 
@@ -203,14 +203,26 @@ public class RoomController {
         }
     }
 
-    /** Cập nhật thư mục cá nhân hoặc trạng thái tắt thông báo của thành viên trong phòng. */
+    /** Xóa đoạn chat ở phía người dùng hiện tại (không xóa cứng MongoDB). */
+    @PostMapping("/{roomId}/clear")
+    public ResponseEntity<Void> clearRoom(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        roomService.clearRoomForUser(roomId, claims.userId());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Cập nhật thư mục cá nhân, tắt thông báo hoặc ghim lên đầu cho thành viên trong phòng. */
     @PatchMapping("/{roomId}/member-state")
     public ResponseEntity<RoomMemberDto> updateMemberState(
             @AuthenticationPrincipal JwtClaims claims,
             @PathVariable UUID roomId,
             @RequestBody UpdateMemberStateRequest req
     ) {
-        var member = roomService.updateMemberState(roomId, claims.userId(), req.folderStatus(), req.isMuted());
+        var member = roomService.updateMemberState(
+                roomId, claims.userId(), req.folderStatus(), req.isMuted(), req.isPinned()
+        );
         return ResponseEntity.ok(roomMapper.toRoomMemberDto(member));
     }
 }

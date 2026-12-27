@@ -34,7 +34,9 @@ public final class RoomDtos {
             MessageType lastMessageType,
             ModerationStatus lastMessageStatus,
             Instant peerMaxDeliveredAt,
-            Instant peerMaxReadAt
+            Instant peerMaxReadAt,
+            boolean isMuted,
+            Instant pinnedAt
     ) {}
 
     public record RoomMemberDto(
@@ -45,7 +47,8 @@ public final class RoomDtos {
             String nickname,
             FolderStatus folderStatus,
             boolean isMuted,
-            Instant joinedAt
+            Instant joinedAt,
+            Instant pinnedAt
     ) {}
 
     public record RoomMemberProfileDto(

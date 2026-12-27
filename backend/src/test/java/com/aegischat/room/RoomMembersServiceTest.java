@@ -412,6 +412,95 @@ class RoomMembersServiceTest {
         assertThat(result.getFirst().peerMaxReadAt()).isEqualTo(tamRead);
     }
 
+    @Test
+    void updateMemberState_pinsEnforcesMaxFiveAndUnpins() {
+        RoomMemberEntity target = member(directId, haiId, MemberRole.MEMBER);
+        target.setFolderStatus(FolderStatus.INBOX);
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(target));
+        when(roomMemberRepository.save(any(RoomMemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        List<RoomMemberEntity> fivePinned = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            RoomMemberEntity pm = member(UUID.randomUUID(), haiId, MemberRole.MEMBER);
+            pm.setFolderStatus(FolderStatus.INBOX);
+            pm.setPinnedAt(Instant.now());
+            fivePinned.add(pm);
+        }
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX)).thenReturn(fivePinned);
+
+        assertThatThrownBy(() -> service.updateMemberState(directId, haiId, null, null, true))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getStatus())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        fivePinned.removeLast();
+        var pinned = service.updateMemberState(directId, haiId, null, true, true);
+        assertThat(pinned.getPinnedAt()).isNotNull();
+        assertThat(pinned.isMuted()).isTrue();
+
+        var unpinned = service.updateMemberState(directId, haiId, null, false, false);
+        assertThat(unpinned.getPinnedAt()).isNull();
+        assertThat(unpinned.isMuted()).isFalse();
+    }
+
+    @Test
+    void listRoomDtos_placesPinnedRoomsFirstAndHidesClearedUntilNewMessage() {
+        UUID pinnedOldId = UUID.fromString("22222222-2222-4222-8222-000000000010");
+        UUID clearedId = UUID.fromString("22222222-2222-4222-8222-000000000011");
+
+        RoomMemberEntity mNew = member(directId, haiId, MemberRole.MEMBER);
+        RoomMemberEntity mPinned = member(pinnedOldId, haiId, MemberRole.MEMBER);
+        mPinned.setPinnedAt(Instant.parse("2026-12-26T08:00:00Z"));
+        RoomMemberEntity mCleared = member(clearedId, haiId, MemberRole.MEMBER);
+        mCleared.setClearedAt(Instant.parse("2026-12-26T12:00:00Z"));
+        mCleared.setHiddenAt(Instant.parse("2026-12-26T12:00:00Z"));
+
+        ChatRoomEntity rNew = ChatRoomEntity.builder().id(directId).roomType(RoomType.GROUP).name("New")
+                .createdAt(Instant.parse("2026-12-26T15:00:00Z")).build();
+        ChatRoomEntity rPinned = ChatRoomEntity.builder().id(pinnedOldId).roomType(RoomType.GROUP).name("Pinned")
+                .createdAt(Instant.parse("2026-12-20T09:00:00Z")).build();
+        ChatRoomEntity rCleared = ChatRoomEntity.builder().id(clearedId).roomType(RoomType.GROUP).name("Cleared")
+                .createdAt(Instant.parse("2026-12-25T09:00:00Z")).build();
+
+        when(roomMemberRepository.findByUserIdAndFolderStatus(haiId, FolderStatus.INBOX))
+                .thenReturn(List.of(mNew, mPinned, mCleared));
+        when(chatRoomRepository.findAllById(any())).thenReturn(List.of(rNew, rPinned, rCleared));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(List.of(mNew, mPinned, mCleared));
+
+        ChatMessageDocument oldClearedDoc = ChatMessageDocument.builder()
+                .id("c1").roomId(clearedId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.TEXT).moderationStatus(ModerationStatus.SAFE)
+                .textContent("Old").createdAt(Instant.parse("2026-12-26T11:00:00Z")).build();
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of(oldClearedDoc));
+
+        List<ChatRoomDto> hiddenRes = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(hiddenRes).extracting(ChatRoomDto::id).containsExactly(pinnedOldId, directId);
+
+        ChatMessageDocument newerDoc = ChatMessageDocument.builder()
+                .id("c2").roomId(clearedId.toString()).senderId(tamId.toString())
+                .messageType(MessageType.TEXT).moderationStatus(ModerationStatus.SAFE)
+                .textContent("Hi again").createdAt(Instant.parse("2026-12-26T16:00:00Z")).build();
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of(newerDoc));
+
+        List<ChatRoomDto> reopenedRes = service.listRoomDtos(haiId, FolderStatus.INBOX);
+        assertThat(reopenedRes).extracting(ChatRoomDto::id).containsExactly(pinnedOldId, clearedId, directId);
+        assertThat(reopenedRes.get(1).lastMessagePreview()).isEqualTo("Hi again");
+    }
+
+    @Test
+    void clearRoomForUser_setsClearedAndHiddenAndClearsPin() {
+        RoomMemberEntity m = member(directId, haiId, MemberRole.MEMBER);
+        m.setPinnedAt(Instant.parse("2026-12-26T08:00:00Z"));
+        when(roomMemberRepository.findByRoomIdAndUserId(directId, haiId)).thenReturn(Optional.of(m));
+        when(roomMemberRepository.save(any(RoomMemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.clearRoomForUser(directId, haiId);
+        assertThat(m.getClearedAt()).isNotNull();
+        assertThat(m.getHiddenAt()).isNotNull();
+        assertThat(m.getPinnedAt()).isNull();
+        verify(roomMemberRepository).save(m);
+    }
+
     private static RoomMemberEntity member(UUID roomId, UUID userId, MemberRole role) {
         return RoomMemberEntity.builder()
                 .roomId(roomId)

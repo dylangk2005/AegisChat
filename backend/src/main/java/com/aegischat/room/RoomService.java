@@ -65,13 +65,13 @@ public class RoomService {
     @Transactional(readOnly = true)
     public List<ChatRoomDto> listRoomDtos(UUID viewerId, FolderStatus folder) {
         List<ChatRoomEntity> rooms = listRooms(viewerId, folder);
-        return toRoomDtosForViewer(rooms, viewerId);
+        return toRoomDtosForViewer(rooms, viewerId, true);
     }
 
     /** Chuyển đổi 1 phòng sang DTO theo ngữ cảnh người xem (phòng 1-1 chỉ hiển thị tên đối phương). */
     @Transactional(readOnly = true)
     public ChatRoomDto toRoomDtoForViewer(ChatRoomEntity room, UUID viewerId) {
-        List<ChatRoomDto> mapped = toRoomDtosForViewer(List.of(room), viewerId);
+        List<ChatRoomDto> mapped = toRoomDtosForViewer(List.of(room), viewerId, false);
         return mapped.isEmpty() ? roomMapper.toRoomDto(room) : mapped.getFirst();
     }
 
@@ -83,7 +83,7 @@ public class RoomService {
                 .toList();
     }
 
-    private List<ChatRoomDto> toRoomDtosForViewer(List<ChatRoomEntity> rooms, UUID viewerId) {
+    private List<ChatRoomDto> toRoomDtosForViewer(List<ChatRoomEntity> rooms, UUID viewerId, boolean filterHidden) {
         if (rooms.isEmpty()) {
             return List.of();
         }
@@ -91,6 +91,7 @@ public class RoomService {
         List<String> roomIdStrings = allRoomIds.stream().map(UUID::toString).toList();
 
         Map<UUID, UUID> peerByRoomId = new HashMap<>();
+        Map<UUID, RoomMemberEntity> viewerMemberByRoom = new HashMap<>();
         Map<String, String> nicknameByRoomAndUser = new HashMap<>();
         Map<UUID, Instant> maxOtherDeliveredByRoom = new HashMap<>();
         Map<UUID, Instant> maxOtherReadByRoom = new HashMap<>();
@@ -102,7 +103,9 @@ public class RoomService {
         List<RoomMemberEntity> memberships = roomMemberRepository.findByRoomIdIn(allRoomIds);
         if (memberships != null) {
             for (RoomMemberEntity m : memberships) {
-                if (!m.getUserId().equals(viewerId)) {
+                if (m.getUserId().equals(viewerId)) {
+                    viewerMemberByRoom.put(m.getRoomId(), m);
+                } else {
                     if (roomTypeById.get(m.getRoomId()) == RoomType.DIRECT) {
                         peerByRoomId.putIfAbsent(m.getRoomId(), m.getUserId());
                     }
@@ -151,8 +154,25 @@ public class RoomService {
         }
 
         return rooms.stream().map(room -> {
-            ChatRoomDto dto = roomMapper.toRoomDto(room);
+            RoomMemberEntity viewerMember = viewerMemberByRoom.get(room.getId());
             ChatMessageDocument latest = latestByRoomId.get(room.getId());
+            if (filterHidden && viewerMember != null && viewerMember.getHiddenAt() != null) {
+                boolean hasNewerAfterHide = latest != null
+                        && latest.getCreatedAt() != null
+                        && latest.getCreatedAt().isAfter(viewerMember.getHiddenAt());
+                if (!hasNewerAfterHide) {
+                    return null;
+                }
+            }
+            if (viewerMember != null && viewerMember.getClearedAt() != null && latest != null) {
+                boolean isAfterClear = latest.getCreatedAt() != null
+                        && latest.getCreatedAt().isAfter(viewerMember.getClearedAt());
+                if (!isAfterClear) {
+                    latest = null;
+                }
+            }
+
+            ChatRoomDto dto = roomMapper.toRoomDto(room);
             String preview = formatMessagePreview(latest);
             Instant lastAt = latest != null ? latest.getCreatedAt() : null;
             UUID senderId = latest != null ? parseUuidOrNull(latest.getSenderId()) : null;
@@ -168,6 +188,8 @@ public class RoomService {
             ModerationStatus lastStatus = latest != null ? latest.getModerationStatus() : null;
             Instant peerMaxDelivered = maxOtherDeliveredByRoom.get(room.getId());
             Instant peerMaxRead = maxOtherReadByRoom.get(room.getId());
+            boolean isMuted = viewerMember != null && viewerMember.isMuted();
+            Instant pinnedAt = viewerMember != null ? viewerMember.getPinnedAt() : null;
 
             if (room.getRoomType() == RoomType.DIRECT) {
                 UUID peerId = peerByRoomId.get(room.getId());
@@ -178,19 +200,23 @@ public class RoomService {
                         dto.id(), peerName, dto.roomType(), peerAvatar,
                         dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId,
                         preview, lastAt, senderId, senderName, lastType, lastStatus,
-                        peerMaxDelivered, peerMaxRead
+                        peerMaxDelivered, peerMaxRead, isMuted, pinnedAt
                 );
             }
             return new ChatRoomDto(
                     dto.id(), dto.name(), dto.roomType(), dto.avatarObjectKey(),
                     dto.themeColor(), dto.createdBy(), dto.createdAt(), null,
                     preview, lastAt, senderId, senderName, lastType, lastStatus,
-                    peerMaxDelivered, peerMaxRead
+                    peerMaxDelivered, peerMaxRead, isMuted, pinnedAt
             );
-        }).sorted(Comparator.comparing(
-                (ChatRoomDto d) -> d.lastMessageAt() != null ? d.lastMessageAt() : d.createdAt(),
-                Comparator.nullsLast(Comparator.reverseOrder())
-        )).toList();
+        }).filter(Objects::nonNull).sorted(
+                Comparator.comparing((ChatRoomDto d) -> d.pinnedAt() != null ? 0 : 1)
+                        .thenComparing(ChatRoomDto::pinnedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(
+                                d -> d.lastMessageAt() != null ? d.lastMessageAt() : d.createdAt(),
+                                Comparator.nullsLast(Comparator.reverseOrder())
+                        )
+        ).toList();
     }
 
     private static String formatMessagePreview(ChatMessageDocument doc) {
@@ -252,7 +278,22 @@ public class RoomService {
             }
             var existing = chatRoomRepository.findDirectRoomBetween(creatorId, targetId, RoomType.DIRECT);
             if (existing.isPresent()) {
-                return existing.get();
+                ChatRoomEntity found = existing.get();
+                roomMemberRepository.findByRoomIdAndUserId(found.getId(), creatorId).ifPresent(m -> {
+                    boolean dirty = false;
+                    if (m.getHiddenAt() != null) {
+                        m.setHiddenAt(null);
+                        dirty = true;
+                    }
+                    if (m.getFolderStatus() == FolderStatus.ARCHIVED) {
+                        m.setFolderStatus(FolderStatus.INBOX);
+                        dirty = true;
+                    }
+                    if (dirty) {
+                        roomMemberRepository.save(m);
+                    }
+                });
+                return found;
             }
             var friendship = friendshipRepository.findBetween(creatorId, targetId);
             boolean areFriends = friendship.isPresent() && friendship.get().getStatus() == FriendshipStatus.ACCEPTED;
@@ -411,10 +452,12 @@ public class RoomService {
 
     @Transactional(readOnly = true)
     public List<ChatMessageViewDto> listMessages(UUID roomId, UUID viewerId, int size) {
-        assertRoomMember(roomId, viewerId);
+        RoomMemberEntity viewerMember = assertRoomMember(roomId, viewerId);
         UserEntity viewer = userRepository.findById(viewerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Viewer not found."));
+        Instant clearedAt = viewerMember.getClearedAt();
         return chatMessageRepository.findByRoomIdOrderByCreatedAtDesc(roomId.toString(), PageRequest.of(0, size)).stream()
+                .filter(doc -> clearedAt == null || (doc.getCreatedAt() != null && doc.getCreatedAt().isAfter(clearedAt)))
                 .map(doc -> mediaAccessFilterService.toClientView(doc, viewer))
                 .toList();
     }
@@ -667,18 +710,54 @@ public class RoomService {
     }
 
     @Transactional
-    public RoomMemberEntity updateMemberState(UUID roomId, UUID userId, FolderStatus folderStatus, Boolean isMuted) {
+    public RoomMemberEntity updateMemberState(
+            UUID roomId,
+            UUID userId,
+            FolderStatus folderStatus,
+            Boolean isMuted,
+            Boolean isPinned
+    ) {
         RoomMemberEntity member = assertRoomMember(roomId, userId);
         if (folderStatus != null) {
             member.setFolderStatus(folderStatus);
             if (folderStatus == FolderStatus.RESTRICTED) {
                 member.setMuted(true);
+                member.setPinnedAt(null);
+            } else if (folderStatus == FolderStatus.ARCHIVED) {
+                member.setPinnedAt(null);
             }
         }
         if (isMuted != null) {
             member.setMuted(isMuted);
         }
+        if (Boolean.TRUE.equals(isPinned)) {
+            if (member.getPinnedAt() == null) {
+                List<RoomMemberEntity> sameFolder = roomMemberRepository.findByUserIdAndFolderStatus(
+                        userId, member.getFolderStatus()
+                );
+                long pinnedCount = sameFolder == null ? 0 : sameFolder.stream()
+                        .filter(m -> m.getPinnedAt() != null && m.getHiddenAt() == null && !m.getRoomId().equals(roomId))
+                        .count();
+                if (pinnedCount >= 5) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Bạn chỉ có thể ghim tối đa 5 đoạn chat.");
+                }
+                member.setPinnedAt(Instant.now());
+            }
+        } else if (Boolean.FALSE.equals(isPinned)) {
+            member.setPinnedAt(null);
+        }
         return roomMemberRepository.save(member);
+    }
+
+    /** Xóa đoạn chat ở phía người dùng hiện tại (ẩn khỏi cột trái & lọc lịch sử cũ, bảo toàn chứng cứ AI). */
+    @Transactional
+    public void clearRoomForUser(UUID roomId, UUID userId) {
+        RoomMemberEntity member = assertRoomMember(roomId, userId);
+        Instant now = Instant.now();
+        member.setClearedAt(now);
+        member.setHiddenAt(now);
+        member.setPinnedAt(null);
+        roomMemberRepository.save(member);
     }
 
     private static List<String> extractLinks(String text) {

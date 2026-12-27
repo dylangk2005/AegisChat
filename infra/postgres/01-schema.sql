@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS room_members (
     is_muted        BOOLEAN     NOT NULL DEFAULT FALSE,
     last_delivered_at TIMESTAMPTZ,
     last_read_at    TIMESTAMPTZ,
+    pinned_at       TIMESTAMPTZ,
+    cleared_at      TIMESTAMPTZ,
+    hidden_at       TIMESTAMPTZ,
     joined_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (room_id, user_id)
 );

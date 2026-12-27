@@ -56,6 +56,15 @@ public class RoomMemberEntity {
     @Column(name = "last_read_at")
     private Instant lastReadAt;
 
+    @Column(name = "pinned_at")
+    private Instant pinnedAt;
+
+    @Column(name = "cleared_at")
+    private Instant clearedAt;
+
+    @Column(name = "hidden_at")
+    private Instant hiddenAt;
+
     @Builder.Default
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt = Instant.now();

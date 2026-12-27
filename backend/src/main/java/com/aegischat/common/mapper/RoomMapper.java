@@ -26,6 +26,8 @@ public interface RoomMapper {
     @Mapping(target = "lastMessageStatus", ignore = true)
     @Mapping(target = "peerMaxDeliveredAt", ignore = true)
     @Mapping(target = "peerMaxReadAt", ignore = true)
+    @Mapping(target = "isMuted", ignore = true)
+    @Mapping(target = "pinnedAt", ignore = true)
     ChatRoomDto toRoomDto(ChatRoomEntity entity);
 
     @Mapping(source = "muted", target = "isMuted")
