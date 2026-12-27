@@ -17,6 +17,7 @@ import com.aegischat.common.enums.MessageType;
 import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.RoomMapper;
 import com.aegischat.friend.FriendshipRepository;
 import com.aegischat.sync.MediaAccessFilterService;
@@ -27,7 +28,6 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -332,11 +332,11 @@ public class RoomService {
     public ChatRoomEntity createRoom(UUID creatorId, RoomType roomType, String name, List<UUID> memberIds) {
         if (roomType == RoomType.DIRECT) {
             if (memberIds == null || memberIds.size() != 1) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "DIRECT room requires exactly 1 target userId.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_MEMBERS, "Phòng chat 1-1 cần chọn đúng 1 người dùng.");
             }
             UUID targetId = memberIds.getFirst();
             if (targetId.equals(creatorId)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot create DIRECT room with yourself.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_MEMBERS, "Không thể tự tạo cuộc trò chuyện với chính mình.");
             }
             var existing = chatRoomRepository.findDirectRoomBetween(creatorId, targetId, RoomType.DIRECT);
             if (existing.isPresent()) {
@@ -360,12 +360,12 @@ public class RoomService {
             var friendship = friendshipRepository.findBetween(creatorId, targetId);
             boolean areFriends = friendship.isPresent() && friendship.get().getStatus() == FriendshipStatus.ACCEPTED;
             if (friendship.isPresent() && friendship.get().getStatus() == FriendshipStatus.BLOCKED) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "User communication is blocked.");
+                throw new ApiException(ErrorCode.FRIEND_BLOCKED);
             }
             UserEntity target = userRepository.findById(targetId)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Target user not found."));
+                    .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
             if (!areFriends && !target.isAllowStrangerMessages()) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Target user does not allow stranger messages.");
+                throw new ApiException(ErrorCode.USER_STRANGER_BLOCKED);
             }
 
             ChatRoomEntity room = new ChatRoomEntity();
@@ -407,7 +407,7 @@ public class RoomService {
                 if (uid.equals(creatorId)) continue;
                 var f = friendshipRepository.findBetween(creatorId, uid);
                 if (f.isEmpty() || f.get().getStatus() != FriendshipStatus.ACCEPTED) {
-                    throw new ApiException(HttpStatus.FORBIDDEN, "Group members must be ACCEPTED friends first.");
+                    throw new ApiException(ErrorCode.ROOM_NON_FRIEND_MEMBER, "Chỉ có thể thêm bạn bè đã kết bạn vào nhóm.");
                 }
                 RoomMemberEntity member = new RoomMemberEntity();
                 member.setRoomId(savedGroup.getId());
@@ -423,7 +423,7 @@ public class RoomService {
     /** [SECURITY] Khẳng định {@code userId} là thành viên hợp lệ của {@code roomId}, ném 403 nếu không. */
     public RoomMemberEntity assertRoomMember(UUID roomId, UUID userId) {
         return roomMemberRepository.findByRoomIdAndUserId(roomId, userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "User is not a member of this room."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_MEMBER));
     }
 
     /** Tôn trọng quyền riêng tư: không phát trạng thái Đang soạn tin với phòng REQUEST hoặc RESTRICTED. */
@@ -453,14 +453,14 @@ public class RoomService {
     public MediaAccessFilterService.DownloadLink getMessageDownloadLink(UUID roomId, String messageId, UUID viewerId) {
         assertRoomMember(roomId, viewerId);
         ChatMessageDocument doc = chatMessageRepository.findById(messageId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_MESSAGE_NOT_FOUND));
         if (!roomId.toString().equals(doc.getRoomId())) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn.");
+            throw new ApiException(ErrorCode.ROOM_MESSAGE_NOT_FOUND);
         }
         UserEntity viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         return mediaAccessFilterService.presignDownloadUrl(doc, viewer)
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Phương tiện này không khả dụng để tải xuống."));
+                .orElseThrow(() -> new ApiException(ErrorCode.MEDIA_UNAVAILABLE, "Phương tiện này không khả dụng để tải xuống."));
     }
 
     /** Cập nhật đồng thời mốc Đã nhận và Đã xem đơn điệu (bỏ qua âm thầm với phòng REQUEST / RESTRICTED). */
@@ -532,7 +532,7 @@ public class RoomService {
     public List<ChatMessageViewDto> listMessages(UUID roomId, UUID viewerId, int size) {
         RoomMemberEntity viewerMember = assertRoomMember(roomId, viewerId);
         UserEntity viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Viewer not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         Instant clearedAt = viewerMember.getClearedAt();
         return chatMessageRepository.findByRoomIdOrderByCreatedAtDesc(roomId.toString(), PageRequest.of(0, size)).stream()
                 .filter(doc -> clearedAt == null || (doc.getCreatedAt() != null && doc.getCreatedAt().isAfter(clearedAt)))
@@ -580,12 +580,12 @@ public class RoomService {
     public List<RoomMemberProfileDto> addGroupMembers(UUID roomId, UUID actorId, List<UUID> memberIds) {
         assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể thêm thành viên vào phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY, "Chỉ có thể thêm thành viên vào phòng nhóm.");
         }
         if (memberIds == null || memberIds.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn ít nhất một bạn bè để thêm vào nhóm.");
+            throw new ApiException(ErrorCode.ROOM_INVALID_MEMBERS, "Vui lòng chọn ít nhất một bạn bè để thêm vào nhóm.");
         }
 
         Set<UUID> existingIds = new HashSet<>();
@@ -600,11 +600,11 @@ public class RoomService {
             }
             userRepository.findById(uid)
                     .filter(UserEntity::isActive)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng được chọn."));
+                    .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người dùng được chọn."));
 
             var friendship = friendshipRepository.findBetween(actorId, uid);
             if (friendship.isEmpty() || friendship.get().getStatus() != FriendshipStatus.ACCEPTED) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ có thể thêm bạn bè đã kết bạn vào nhóm.");
+                throw new ApiException(ErrorCode.ROOM_NON_FRIEND_MEMBER, "Chỉ có thể thêm bạn bè đã kết bạn vào nhóm.");
             }
 
             RoomMemberEntity added = new RoomMemberEntity();
@@ -624,18 +624,18 @@ public class RoomService {
     public List<RoomMemberProfileDto> removeGroupMember(UUID roomId, UUID actorId, UUID targetUserId) {
         RoomMemberEntity actor = assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY);
         }
         if (actor.getMemberRole() != MemberRole.OWNER) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Trưởng phòng mới có quyền mời thành viên ra khỏi nhóm.");
+            throw new ApiException(ErrorCode.ROOM_OWNER_REQUIRED, "Chỉ Trưởng phòng mới có quyền mời thành viên ra khỏi nhóm.");
         }
         if (targetUserId == null || actorId.equals(targetUserId)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Bạn không thể tự xóa chính mình; hãy dùng chức năng Rời nhóm.");
+            throw new ApiException(ErrorCode.ROOM_INVALID_MEMBERS, "Bạn không thể tự xóa chính mình; hãy dùng chức năng Rời nhóm.");
         }
         RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, targetUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong nhóm."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Thành viên không còn trong nhóm."));
         roomMemberRepository.delete(target);
         return listRoomMembers(roomId, actorId);
     }
@@ -645,18 +645,18 @@ public class RoomService {
     public List<RoomMemberProfileDto> transferGroupOwner(UUID roomId, UUID actorId, UUID newOwnerId) {
         RoomMemberEntity actor = assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY);
         }
         if (actor.getMemberRole() != MemberRole.OWNER) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Trưởng phòng mới có thể chuyển quyền.");
+            throw new ApiException(ErrorCode.ROOM_OWNER_REQUIRED, "Chỉ Trưởng phòng mới có thể chuyển quyền.");
         }
         if (newOwnerId == null || actorId.equals(newOwnerId)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn một thành viên khác để chuyển quyền.");
+            throw new ApiException(ErrorCode.ROOM_INVALID_MEMBERS, "Vui lòng chọn một thành viên khác để chuyển quyền.");
         }
         RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, newOwnerId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong nhóm."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Thành viên không còn trong nhóm."));
 
         actor.setMemberRole(MemberRole.MEMBER);
         target.setMemberRole(MemberRole.OWNER);
@@ -670,9 +670,9 @@ public class RoomService {
     public void leaveGroup(UUID roomId, UUID actorId) {
         RoomMemberEntity actor = assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY);
         }
 
         List<RoomMemberEntity> members = roomMemberRepository.findByRoomId(roomId);
@@ -694,18 +694,18 @@ public class RoomService {
     public ChatRoomDto updateRoomMetadata(UUID roomId, UUID actorId, String rawName, String rawThemeColor) {
         assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
 
         if (rawName != null) {
             if (room.getRoomType() != RoomType.GROUP) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể đổi tên phòng nhóm.");
+                throw new ApiException(ErrorCode.ROOM_GROUP_ONLY, "Chỉ có thể đổi tên phòng nhóm.");
             }
             String clean = rawName.trim();
             if (clean.length() < 2 || clean.length() > 80) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Tên nhóm phải từ 2 đến 80 ký tự.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_METADATA, "Tên nhóm phải từ 2 đến 80 ký tự.");
             }
             if (clean.contains("<") || clean.contains(">")) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Tên nhóm không được chứa ký tự '<' hoặc '>'.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_METADATA, "Tên nhóm không được chứa ký tự '<' hoặc '>'.");
             }
             room.setName(clean);
         }
@@ -713,7 +713,7 @@ public class RoomService {
         if (rawThemeColor != null && !rawThemeColor.isBlank()) {
             String hex = rawThemeColor.trim();
             if (!hex.matches("^#[0-9A-Fa-f]{6}$")) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Mã màu chủ đề không hợp lệ.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_METADATA, "Mã màu chủ đề không hợp lệ.");
             }
             room.setThemeColor(hex);
         }
@@ -727,9 +727,9 @@ public class RoomService {
     public ChatRoomDto uploadGroupAvatar(UUID roomId, UUID actorId, MultipartFile file) {
         assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ có thể đặt ảnh cho phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY, "Chỉ có thể đặt ảnh cho phòng nhóm.");
         }
         AvatarService.ValidatedImage image = avatarService.validateAndModerate(file);
         String objectName = "room-avatars/" + roomId + "/" + UUID.randomUUID() + "." + image.extension();
@@ -747,9 +747,9 @@ public class RoomService {
     public ChatRoomDto deleteGroupAvatar(UUID roomId, UUID actorId) {
         assertRoomMember(roomId, actorId);
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Room not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
         if (room.getRoomType() != RoomType.GROUP) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ áp dụng cho phòng nhóm.");
+            throw new ApiException(ErrorCode.ROOM_GROUP_ONLY);
         }
         String oldKey = room.getAvatarObjectKey();
         room.setAvatarObjectKey(null);
@@ -761,7 +761,7 @@ public class RoomService {
     /** Đọc byte ảnh nhóm SAFE từ MinIO. */
     public AvatarService.AvatarBinary loadGroupAvatar(UUID roomId) {
         ChatRoomEntity room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Avatar not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.MEDIA_NOT_FOUND, "Không tìm thấy ảnh nhóm."));
         return avatarService.loadImageObject(room.getAvatarObjectKey());
     }
 
@@ -770,16 +770,16 @@ public class RoomService {
     public List<RoomMemberProfileDto> updateMemberNickname(UUID roomId, UUID actorId, UUID targetUserId, String rawNickname) {
         assertRoomMember(roomId, actorId);
         RoomMemberEntity target = roomMemberRepository.findByRoomIdAndUserId(roomId, targetUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Thành viên không còn trong đoạn chat."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Thành viên không còn trong đoạn chat."));
         String clean = rawNickname == null ? "" : rawNickname.trim();
         if (clean.isEmpty()) {
             target.setNickname(null);
         } else {
             if (clean.length() > 40) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Biệt danh tối đa 40 ký tự.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_METADATA, "Biệt danh tối đa 40 ký tự.");
             }
             if (clean.contains("<") || clean.contains(">")) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Biệt danh không được chứa ký tự '<' hoặc '>'.");
+                throw new ApiException(ErrorCode.ROOM_INVALID_METADATA, "Biệt danh không được chứa ký tự '<' hoặc '>'.");
             }
             target.setNickname(clean);
         }
@@ -818,7 +818,7 @@ public class RoomService {
                         .filter(m -> m.getPinnedAt() != null && m.getHiddenAt() == null && !m.getRoomId().equals(roomId))
                         .count();
                 if (pinnedCount >= 5) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "Bạn chỉ có thể ghim tối đa 5 đoạn chat.");
+                    throw new ApiException(ErrorCode.ROOM_PIN_LIMIT_EXCEEDED);
                 }
                 member.setPinnedAt(Instant.now());
             }

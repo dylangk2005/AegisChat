@@ -3,6 +3,7 @@ package com.aegischat.auth;
 import com.aegischat.common.dto.AuthDtos.UserProfileDto;
 import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.UserMapper;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
@@ -17,7 +18,6 @@ import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -88,22 +88,22 @@ public class AvatarService {
     /** Kiểm tra kích thước (&le; 5 MB), magic bytes (JPG/PNG/WebP) và kiểm duyệt AI đồng bộ (fail-closed). */
     public ValidatedImage validateAndModerate(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn một tệp ảnh hợp lệ.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Vui lòng chọn một tệp ảnh hợp lệ.");
         }
         if (file.getSize() > MAX_AVATAR_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Ảnh không được vượt quá 5 MB.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Ảnh không được vượt quá 5 MB.");
         }
 
         byte[] bytes;
         try {
             bytes = file.getBytes();
         } catch (IOException ex) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Không thể đọc dữ liệu ảnh tải lên.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Không thể đọc dữ liệu ảnh tải lên.");
         }
 
         ValidatedImage detected = detectFormat(bytes);
         if (detected == null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.");
         }
 
         // [SECURITY] Fail-closed: chỉ cho lưu ảnh khi AI xác nhận SAFE
@@ -125,7 +125,7 @@ public class AvatarService {
             return rawBucket + "/" + objectName;
         } catch (Exception ex) {
             log.error("Failed to upload image {} to MinIO", objectName, ex);
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu ảnh lên kho lưu trữ.");
+            throw new ApiException(ErrorCode.EXT_STORAGE_UNAVAILABLE, "Không thể lưu ảnh lên kho lưu trữ.");
         }
     }
 
@@ -147,7 +147,7 @@ public class AvatarService {
     /** Đọc byte ảnh đã duyệt SAFE từ MinIO để phục vụ trực tiếp cho thẻ {@code <img>}. */
     public AvatarBinary loadImageObject(String key) {
         if (key == null || key.isBlank()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
+            throw new ApiException(ErrorCode.MEDIA_NOT_FOUND, "Không tìm thấy ảnh đại diện.");
         }
         String objectName = stripBucketPrefix(key);
         try (InputStream in = minioClient.getObject(
@@ -157,7 +157,7 @@ public class AvatarService {
             return new AvatarBinary(bytes, inferContentType(objectName));
         } catch (Exception ex) {
             log.warn("Failed to load image {} from MinIO: {}", objectName, ex.getMessage());
-            throw new ApiException(HttpStatus.NOT_FOUND, "Avatar not found.");
+            throw new ApiException(ErrorCode.MEDIA_NOT_FOUND, "Không tìm thấy ảnh đại diện.");
         }
     }
 
@@ -167,7 +167,7 @@ public class AvatarService {
         ValidatedImage image = validateAndModerate(file);
 
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
 
         String objectName = "avatars/" + userId + "/" + UUID.randomUUID() + "." + image.extension();
         String fullKey = putImageObject(objectName, image);
@@ -184,7 +184,7 @@ public class AvatarService {
     @Transactional
     public UserProfileDto deleteAvatar(UUID userId) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
 
         String oldKey = user.getAvatarObjectKey();
         user.setAvatarObjectKey(null);
@@ -197,7 +197,7 @@ public class AvatarService {
     /** Tải byte ảnh đại diện SAFE từ MinIO để phục vụ trực tiếp cho thẻ {@code <img>}. */
     public AvatarBinary loadAvatar(UUID userId) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Avatar not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.MEDIA_NOT_FOUND, "Không tìm thấy ảnh đại diện."));
         return loadImageObject(user.getAvatarObjectKey());
     }
 
@@ -215,14 +215,14 @@ public class AvatarService {
         } catch (RestClientException ex) {
             log.warn("AI service unavailable during avatar moderation: {}", ex.getMessage());
             throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
+                    ErrorCode.EXT_AI_SERVICE_UNAVAILABLE,
                     "Hệ thống kiểm duyệt ảnh đang bận, vui lòng thử lại sau."
             );
         }
 
         if (resp == null || !"SAFE".equalsIgnoreCase(String.valueOf(resp.get("action")))) {
             throw new ApiException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ErrorCode.MEDIA_POLICY_REJECTED,
                     "Ảnh đại diện chưa đạt chuẩn an toàn của hệ thống, vui lòng chọn ảnh khác."
             );
         }

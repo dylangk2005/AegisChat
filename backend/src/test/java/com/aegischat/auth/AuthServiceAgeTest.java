@@ -141,7 +141,8 @@ class AuthServiceAgeTest {
                 () -> authService.login(new LoginRequest("pending_user", "Aegis@2026"))
         );
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
-        assertTrue(ex.getMessage().startsWith("EMAIL_NOT_VERIFIED"));
+        assertEquals(com.aegischat.common.exception.ErrorCode.AUTH_EMAIL_NOT_VERIFIED, ex.getErrorCode());
+        assertEquals("pending@aegischat.local", ex.getDetails().get("email"));
     }
 
     @Test

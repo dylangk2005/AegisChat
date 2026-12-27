@@ -7,17 +7,18 @@ import com.aegischat.common.enums.AccountType;
 import com.aegischat.common.enums.PersonalShield;
 import com.aegischat.common.enums.Role;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.UserMapper;
 import com.aegischat.config.JwtTokenProvider;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.mapstruct.factory.Mappers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,7 +140,7 @@ public class AuthService {
     public int calculateAge(LocalDate dateOfBirth) {
         LocalDate today = LocalDate.now(clock);
         if (dateOfBirth.isAfter(today)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "dateOfBirth cannot be in the future.");
+            throw new ApiException(ErrorCode.AUTH_INVALID_DOB, "Ngày sinh không được ở tương lai.");
         }
         return Period.between(dateOfBirth, today).getYears();
     }
@@ -153,10 +154,10 @@ public class AuthService {
         String normalizedEmail = req.email().trim().toLowerCase();
 
         if (userRepository.findByUsername(normalizedUsername).isPresent()) {
-            throw new ApiException(HttpStatus.CONFLICT, "Username already exists.");
+            throw new ApiException(ErrorCode.AUTH_USERNAME_EXISTS);
         }
         if (userRepository.findByEmail(normalizedEmail).isPresent()) {
-            throw new ApiException(HttpStatus.CONFLICT, "Email already exists.");
+            throw new ApiException(ErrorCode.AUTH_EMAIL_EXISTS);
         }
 
         int age = calculateAge(req.dateOfBirth());
@@ -197,13 +198,13 @@ public class AuthService {
     public AuthResponse verifyEmail(VerifyEmailRequest req) {
         String normalizedEmail = req.email().trim().toLowerCase();
         UserEntity user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản với email này."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy tài khoản với email này."));
 
         if (user.isEmailVerified()) {
-            throw new ApiException(HttpStatus.CONFLICT, "Email đã được xác thực trước đó.");
+            throw new ApiException(ErrorCode.AUTH_EMAIL_ALREADY_VERIFIED);
         }
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
+            throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
         }
 
         emailVerificationService.verifyOtp(normalizedEmail, req.code());
@@ -221,13 +222,13 @@ public class AuthService {
     public RegisterResponse resendVerification(ResendVerificationRequest req) {
         String normalizedEmail = req.email().trim().toLowerCase();
         UserEntity user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản với email này."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy tài khoản với email này."));
 
         if (user.isEmailVerified()) {
-            throw new ApiException(HttpStatus.CONFLICT, "Email đã được xác thực trước đó.");
+            throw new ApiException(ErrorCode.AUTH_EMAIL_ALREADY_VERIFIED);
         }
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
+            throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
         }
 
         emailVerificationService.sendOtp(user.getEmail(), user.getDisplayName());
@@ -246,25 +247,30 @@ public class AuthService {
     @Transactional
     public AuthResponse login(LoginRequest req) {
         UserEntity user = userRepository.findByUsernameOrEmail(req.usernameOrEmail().trim())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials."));
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTH_INVALID_CREDENTIALS));
 
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");
+            throw new ApiException(ErrorCode.AUTH_INVALID_CREDENTIALS);
         }
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
+            throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
         }
         if (!user.isEmailVerified()) {
             throw new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "EMAIL_NOT_VERIFIED: Email chưa được xác thực. Vui lòng nhập mã OTP đã gửi về " + user.getEmail()
+                    ErrorCode.AUTH_EMAIL_NOT_VERIFIED,
+                    "Email chưa được xác thực. Vui lòng nhập mã OTP đã gửi về " + user.getEmail(),
+                    Map.of("email", user.getEmail())
             );
         }
 
         Instant now = Instant.now(clock);
         if (user.getAccountStatus() == AccountStatus.TEMP_BANNED) {
             if (user.getBannedUntil() != null && user.getBannedUntil().isAfter(now)) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Account temporarily banned until " + user.getBannedUntil());
+                throw new ApiException(
+                        ErrorCode.AUTH_ACCOUNT_TEMP_BANNED,
+                        "Tài khoản đang bị tạm khóa đến " + user.getBannedUntil(),
+                        Map.of("bannedUntil", user.getBannedUntil().toString())
+                );
             }
             user.setTrustScore(20);
             user.setAccountStatus(AccountStatus.MONITORED);
@@ -284,31 +290,31 @@ public class AuthService {
     @Transactional(readOnly = true)
     public RefreshResult refreshWithRememberState(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Missing refresh token.");
+            throw new ApiException(ErrorCode.AUTH_REFRESH_INVALID);
         }
         JwtTokenProvider.JwtClaims claims;
         try {
             claims = jwtTokenProvider.parseAndVerify(rawRefreshToken);
         } catch (IllegalArgumentException ex) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid or expired refresh token.");
+            throw new ApiException(ErrorCode.AUTH_REFRESH_INVALID);
         }
         if (!"refresh".equals(claims.type())) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Token is not a refresh token.");
+            throw new ApiException(ErrorCode.AUTH_REFRESH_INVALID);
         }
         if (tokenRevocationService != null && tokenRevocationService.isTokenRevoked(claims.userId(), claims.issuedAtMs())) {
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn do thay đổi mật khẩu.");
+            throw new ApiException(ErrorCode.AUTH_SESSION_REVOKED);
         }
         UserEntity user = userRepository.findById(claims.userId())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTH_REFRESH_INVALID));
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Account inactive or banned.");
+            throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
         }
         if (user.getPasswordChangedAt() != null
                 && claims.issuedAtMs() < user.getPasswordChangedAt().toEpochMilli()) {
             if (tokenRevocationService != null) {
                 tokenRevocationService.markPasswordChanged(user.getId(), user.getPasswordChangedAt());
             }
-            throw new ApiException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn do thay đổi mật khẩu.");
+            throw new ApiException(ErrorCode.AUTH_SESSION_REVOKED);
         }
         return new RefreshResult(issueTokens(user, claims.rememberMe()), claims.rememberMe());
     }
@@ -341,7 +347,7 @@ public class AuthService {
      */
     public VerifyResetOtpResponse verifyResetOtp(VerifyResetOtpRequest req) {
         if (passwordResetService == null) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
+            throw new ApiException(ErrorCode.EXT_MAIL_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
         }
         String normalizedEmail = req.email().trim().toLowerCase();
         String resetToken = passwordResetService.verifyResetOtp(normalizedEmail, req.code());
@@ -358,18 +364,18 @@ public class AuthService {
     @Transactional
     public void resetPassword(ResetPasswordRequest req) {
         if (passwordResetService == null) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
+            throw new ApiException(ErrorCode.EXT_MAIL_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
         }
         String normalizedEmail = req.email().trim().toLowerCase();
         passwordResetService.consumeResetToken(normalizedEmail, req.resetToken());
 
         UserEntity user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Không thể đặt lại mật khẩu cho tài khoản này."));
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTH_RESET_TOKEN_INVALID, "Không thể đặt lại mật khẩu cho tài khoản này."));
         if (!user.isActive() || user.getAccountStatus() == AccountStatus.BANNED) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Account is permanently banned.");
+            throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
         }
         if (passwordEncoder.matches(req.newPassword(), user.getPasswordHash())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
+            throw new ApiException(ErrorCode.AUTH_PASSWORD_UNCHANGED);
         }
 
         Instant changedAt = Instant.now();
@@ -400,7 +406,7 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserProfileDto getProfile(UUID userId) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         return userMapper.toProfileDto(user);
     }
 
@@ -410,12 +416,12 @@ public class AuthService {
     @Transactional
     public UserProfileDto updateShield(UUID userId, PersonalShield requestedShield) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         if (user.getAccountType() == AccountType.MINOR) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "MINOR accounts have personal_shield locked strictly.");
+            throw new ApiException(ErrorCode.USER_MINOR_SHIELD_LOCKED);
         }
         if (requestedShield == PersonalShield.LOCKED_STRICT) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ADULT accounts can only toggle ON or OFF.");
+            throw new ApiException(ErrorCode.USER_INVALID_SHIELD, "Tài khoản người lớn chỉ có thể chọn ON hoặc OFF.");
         }
         user.setPersonalShield(requestedShield);
         return userMapper.toProfileDto(userRepository.save(user));
@@ -428,13 +434,13 @@ public class AuthService {
     public UserProfileDto updateProfile(UUID userId, String rawDisplayName) {
         String clean = rawDisplayName == null ? "" : rawDisplayName.trim();
         if (clean.length() < 2 || clean.length() > 50) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Tên hiển thị phải từ 2 đến 50 ký tự.");
+            throw new ApiException(ErrorCode.USER_INVALID_DISPLAY_NAME, "Tên hiển thị phải từ 2 đến 50 ký tự.");
         }
         if (clean.indexOf('<') >= 0 || clean.indexOf('>') >= 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Tên hiển thị không được chứa ký tự '<' hoặc '>'.");
+            throw new ApiException(ErrorCode.USER_INVALID_DISPLAY_NAME, "Tên hiển thị không được chứa ký tự '<' hoặc '>'.");
         }
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         user.setDisplayName(clean);
         return userMapper.toProfileDto(userRepository.save(user));
     }
@@ -453,15 +459,15 @@ public class AuthService {
     @Transactional
     public AuthResponse changePassword(UUID userId, String currentPassword, String newPassword, boolean rememberMe) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không chính xác.");
+            throw new ApiException(ErrorCode.AUTH_PASSWORD_INCORRECT);
         }
         if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 128) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải từ 8 đến 128 ký tự.");
+            throw new ApiException(ErrorCode.REQ_VALIDATION_FAILED, "Mật khẩu mới phải từ 8 đến 128 ký tự.");
         }
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại.");
+            throw new ApiException(ErrorCode.AUTH_PASSWORD_UNCHANGED);
         }
 
         Instant changedAt = Instant.now();

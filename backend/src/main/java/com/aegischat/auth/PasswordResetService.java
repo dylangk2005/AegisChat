@@ -1,6 +1,7 @@
 package com.aegischat.auth;
 
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -11,7 +12,6 @@ import java.util.HexFormat;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -139,7 +139,7 @@ public class PasswordResetService {
         String storedHash = redisTemplate.opsForValue().get(hashKey);
         if (storedHash == null || storedHash.isBlank()) {
             throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.AUTH_OTP_INVALID,
                     "Mã xác nhận đã hết hạn hoặc không chính xác. Vui lòng kiểm tra lại."
             );
         }
@@ -151,7 +151,7 @@ public class PasswordResetService {
         if (attempts != null && attempts > maxAttempts) {
             clearOtpKeys(email);
             throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
+                    ErrorCode.AUTH_OTP_MAX_ATTEMPTS,
                     "Bạn đã nhập sai quá " + maxAttempts + " lần. Vui lòng yêu cầu mã mới."
             );
         }
@@ -165,11 +165,11 @@ public class PasswordResetService {
             if (attempts != null && attempts >= maxAttempts) {
                 clearOtpKeys(email);
                 throw new ApiException(
-                        HttpStatus.TOO_MANY_REQUESTS,
+                        ErrorCode.AUTH_OTP_MAX_ATTEMPTS,
                         "Bạn đã nhập sai quá " + maxAttempts + " lần. Vui lòng yêu cầu mã mới."
                 );
             }
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mã xác nhận không chính xác.");
+            throw new ApiException(ErrorCode.AUTH_OTP_INVALID, "Mã xác nhận không chính xác.");
         }
 
         clearOtpKeys(email);
@@ -192,7 +192,7 @@ public class PasswordResetService {
         String token = rawResetToken == null ? "" : rawResetToken.trim();
         if (token.isEmpty()) {
             throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.AUTH_RESET_TOKEN_INVALID,
                     "Phiên đặt lại mật khẩu đã hết hạn hoặc không hợp lệ. Vui lòng thực hiện lại."
             );
         }
@@ -203,7 +203,7 @@ public class PasswordResetService {
                 email.getBytes(StandardCharsets.UTF_8)
         )) {
             throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.AUTH_RESET_TOKEN_INVALID,
                     "Phiên đặt lại mật khẩu đã hết hạn hoặc không hợp lệ. Vui lòng thực hiện lại."
             );
         }
