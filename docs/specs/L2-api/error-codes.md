@@ -84,6 +84,8 @@ Tất cả lỗi từ **4 tầng** của Backend đều trả về chung một c
 | 3006 | `FRIEND_BLOCKED` | 403 | Hai tài khoản đang chặn nhau |
 | 3007 | `FRIEND_NOT_FOUND` | 404 | Không tìm thấy lời mời kết bạn |
 | 3008 | `FRIEND_ALREADY_EXISTS` | 409 | Đã là bạn bè hoặc có lời mời đang chờ |
+| 3009 | `FRIEND_SELF_ACTION` | 400 | Không thể tự gửi lời mời kết bạn cho chính mình |
+| 3010 | `FRIEND_INVALID_STATE` | 409 | Lời mời kết bạn không còn ở trạng thái chờ |
 
 ### Dải `4000–4099`: Room & STOMP
 | `numericCode` | `code` | HTTP | Mô tả |
@@ -114,6 +116,8 @@ Tất cả lỗi từ **4 tầng** của Backend đều trả về chung một c
 | 6002 | `ADMIN_TICKET_ALREADY_CLAIMED` | 409 | Phiếu đã có người tiếp nhận |
 | 6003 | `ADMIN_TICKET_ALREADY_RESOLVED` | 409 | Phiếu đã xử lý xong |
 | 6004 | `ADMIN_MODEL_NOT_FOUND` | 404 | Không tìm thấy phiên bản mô hình |
+| 6005 | `ADMIN_CONFIG_NOT_FOUND` | 404 | Không tìm thấy cấu hình AI toàn cục |
+| 6006 | `ADMIN_TICKET_DUPLICATE` | 409 | Tin nhắn này đã có phiếu khiếu nại hoặc báo cáo cùng loại |
 
 ### Dải `9000–9099`: System, DB & External
 | `numericCode` | `code` | HTTP | Mô tả |

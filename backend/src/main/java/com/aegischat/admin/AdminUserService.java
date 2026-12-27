@@ -5,6 +5,7 @@ import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.enums.AccountStatus;
 import com.aegischat.common.enums.Role;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.trust.TrustScoreService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -12,7 +13,6 @@ import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,7 +68,7 @@ public class AdminUserService {
             String reason
     ) {
         UserEntity user = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
 
         if (durationHours == null) {
             user.setAccountStatus(AccountStatus.BANNED);
@@ -103,7 +103,7 @@ public class AdminUserService {
             String reason
     ) {
         UserEntity user = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
 
         if (user.getTrustScore() < 20) {
             user.setTrustScore(20);

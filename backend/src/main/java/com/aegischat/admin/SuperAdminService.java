@@ -14,6 +14,7 @@ import com.aegischat.common.enums.DeployStatus;
 import com.aegischat.common.enums.PersonalShield;
 import com.aegischat.common.enums.Role;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.AdminMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -106,7 +107,7 @@ public class SuperAdminService {
     @Transactional(readOnly = true)
     public AiGlobalConfigDto getGlobalConfig() {
         AiGlobalConfigEntity cfg = configRepository.findAll().stream().findFirst()
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI global config not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_CONFIG_NOT_FOUND));
         return adminMapper.toAiGlobalConfigDto(cfg);
     }
 
@@ -122,7 +123,7 @@ public class SuperAdminService {
             Map<String, Object> classSeverityWeights
     ) {
         AiGlobalConfigEntity cfg = configRepository.findAll().stream().findFirst()
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "AI global config not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_CONFIG_NOT_FOUND));
         if (baseThetaBlur != null) cfg.setBaseThetaBlur(baseThetaBlur);
         if (baseThetaBlock != null) cfg.setBaseThetaBlock(baseThetaBlock);
         if (uncertaintyEntropyTau != null) cfg.setUncertaintyEntropyTau(uncertaintyEntropyTau);
@@ -219,7 +220,7 @@ public class SuperAdminService {
     public Map<String, Object> rollback(UUID actorId, Role actorRole, UUID versionId) {
         // [Bước 1] Tìm phiên bản mục tiêu và hạ trạng thái bản đang chạy sang ROLLED_BACK
         ModelVersionEntity target = modelVersionRepository.findById(versionId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Model version not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_MODEL_NOT_FOUND));
 
         modelVersionRepository.findByIsActiveTrue().ifPresent(curr -> {
             curr.setActive(false);

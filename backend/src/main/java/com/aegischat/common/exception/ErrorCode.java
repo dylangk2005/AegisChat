@@ -51,6 +51,8 @@ public enum ErrorCode {
     FRIEND_BLOCKED(3006, HttpStatus.FORBIDDEN, "Tương tác giữa hai tài khoản đang bị chặn."),
     FRIEND_NOT_FOUND(3007, HttpStatus.NOT_FOUND, "Không tìm thấy lời mời kết bạn."),
     FRIEND_ALREADY_EXISTS(3008, HttpStatus.CONFLICT, "Hai tài khoản đã có quan hệ bạn bè hoặc lời mời đang chờ."),
+    FRIEND_SELF_ACTION(3009, HttpStatus.BAD_REQUEST, "Không thể tự gửi lời mời kết bạn cho chính mình."),
+    FRIEND_INVALID_STATE(3010, HttpStatus.CONFLICT, "Lời mời kết bạn không còn ở trạng thái chờ."),
 
     // 4000–4099: Room & STOMP
     ROOM_NOT_FOUND(4001, HttpStatus.NOT_FOUND, "Không tìm thấy phòng chat."),
@@ -75,6 +77,8 @@ public enum ErrorCode {
     ADMIN_TICKET_ALREADY_CLAIMED(6002, HttpStatus.CONFLICT, "Phiếu xử lý đã có kiểm duyệt viên khác tiếp nhận."),
     ADMIN_TICKET_ALREADY_RESOLVED(6003, HttpStatus.CONFLICT, "Phiếu xử lý đã được hoàn tất trước đó."),
     ADMIN_MODEL_NOT_FOUND(6004, HttpStatus.NOT_FOUND, "Không tìm thấy phiên bản mô hình."),
+    ADMIN_CONFIG_NOT_FOUND(6005, HttpStatus.NOT_FOUND, "Không tìm thấy cấu hình AI toàn cục."),
+    ADMIN_TICKET_DUPLICATE(6006, HttpStatus.CONFLICT, "Tin nhắn này đã có phiếu khiếu nại hoặc báo cáo cùng loại."),
 
     // 9000–9099: System, DB & External
     DATA_CONFLICT(9001, HttpStatus.CONFLICT, "Dữ liệu xung đột với bản ghi hiện có."),

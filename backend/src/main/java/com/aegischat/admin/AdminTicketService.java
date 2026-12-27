@@ -12,6 +12,7 @@ import com.aegischat.common.enums.Role;
 import com.aegischat.common.enums.TicketStatus;
 import com.aegischat.common.enums.TicketType;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.AdminMapper;
 import com.aegischat.room.ChatMessageRepository;
 import com.aegischat.sync.MediaAccessFilterService;
@@ -25,7 +26,6 @@ import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,9 +67,9 @@ public class AdminTicketService {
     @Transactional(readOnly = true)
     public Map<String, Object> getTicketDetail(UUID ticketId, UUID adminId) {
         ModerationTicketEntity ticket = ticketRepository.findById(ticketId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ticket not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_TICKET_NOT_FOUND));
         UserEntity adminViewer = userRepository.findById(adminId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Admin user not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy tài khoản kiểm duyệt viên."));
         ChatMessageDocument msg = chatMessageRepository.findById(ticket.getMongoMessageId()).orElse(null);
         ChatMessageViewDto msgView = msg != null ? mediaAccessFilterService.toClientView(msg, adminViewer) : null;
 
@@ -87,12 +87,12 @@ public class AdminTicketService {
     @Transactional
     public ModerationTicketDto claimTicket(UUID ticketId, UUID adminId) {
         ModerationTicketEntity ticket = ticketRepository.findById(ticketId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ticket not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_TICKET_NOT_FOUND));
         if (ticket.getStatus() == TicketStatus.IN_REVIEW && ticket.getClaimedBy() != null && !ticket.getClaimedBy().equals(adminId)) {
-            throw new ApiException(HttpStatus.CONFLICT, "Ticket already claimed by another admin.");
+            throw new ApiException(ErrorCode.ADMIN_TICKET_ALREADY_CLAIMED);
         }
         if (ticket.getStatus() == TicketStatus.APPROVED_SAFE || ticket.getStatus() == TicketStatus.CONFIRMED_VIOLATION) {
-            throw new ApiException(HttpStatus.CONFLICT, "Ticket is already resolved.");
+            throw new ApiException(ErrorCode.ADMIN_TICKET_ALREADY_RESOLVED);
         }
         ticket.setStatus(TicketStatus.IN_REVIEW);
         ticket.setClaimedBy(adminId);
@@ -116,7 +116,7 @@ public class AdminTicketService {
     ) {
         // [Bước 1] Cập nhật trạng thái phiếu và nhãn chuẩn do kiểm duyệt viên xác nhận
         ModerationTicketEntity ticket = ticketRepository.findById(ticketId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ticket not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ADMIN_TICKET_NOT_FOUND));
 
         boolean approveSafe = "APPROVE_SAFE".equalsIgnoreCase(decision) || "SAFE".equalsIgnoreCase(decision);
         ticket.setStatus(approveSafe ? TicketStatus.APPROVED_SAFE : TicketStatus.CONFIRMED_VIOLATION);
