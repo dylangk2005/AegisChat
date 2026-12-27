@@ -6,34 +6,42 @@ import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, RegisterResp
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
 import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
 
-const ACCESS_TOKEN_KEY = "aegis_access_token";
-const REFRESH_TOKEN_KEY = "aegis_refresh_token";
-const USER_PROFILE_KEY = "aegis_user_profile";
+const LEGACY_ACCESS_TOKEN_KEY = "aegis_access_token";
+const LEGACY_REFRESH_TOKEN_KEY = "aegis_refresh_token";
+const LEGACY_USER_PROFILE_KEY = "aegis_user_profile";
+
+// [SECURITY] Dọn sạch token cũ từng lưu trong localStorage; từ nay Access Token chỉ nằm trong RAM
+// và Refresh Token nằm trong HttpOnly Cookie do Backend quản lý.
+try {
+  localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_USER_PROFILE_KEY);
+} catch {
+  // ignore storage errors in restricted environments
+}
+
+let inMemoryAccessToken: string | null = null;
+let inMemoryUser: UserProfile | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+let inFlightRefresh: Promise<AuthResponse | null> | null = null;
 
 export const apiStorage = {
-  getAccessToken: (): string | null => localStorage.getItem(ACCESS_TOKEN_KEY),
-  getRefreshToken: (): string | null => localStorage.getItem(REFRESH_TOKEN_KEY),
-  getUser: (): UserProfile | null => {
-    const raw = localStorage.getItem(USER_PROFILE_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as UserProfile;
-    } catch {
-      return null;
-    }
-  },
+  getAccessToken: (): string | null => inMemoryAccessToken,
+  getRefreshToken: (): string | null => null,
+  getUser: (): UserProfile | null => inMemoryUser,
   setSession: (auth: AuthResponse): void => {
-    localStorage.setItem(ACCESS_TOKEN_KEY, auth.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken);
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(auth.userProfile));
+    inMemoryAccessToken = auth.accessToken || null;
+    inMemoryUser = auth.userProfile;
   },
   setUser: (user: UserProfile): void => {
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(user));
+    inMemoryUser = user;
+  },
+  setOnSessionExpired: (cb: (() => void) | null): void => {
+    sessionExpiredHandler = cb;
   },
   clear: (): void => {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-    localStorage.removeItem(USER_PROFILE_KEY);
+    inMemoryAccessToken = null;
+    inMemoryUser = null;
   }
 };
 
@@ -56,11 +64,37 @@ export class ApiError extends Error {
 }
 
 /**
- * Wrapper gọi API REST chuẩn hóa header JWT và xử lý lỗi HTTP thành {@link ApiError}.
- * @param path Đường dẫn API tương đối (được Vite proxy sang /api/v1/...)
+ * Gọi single-flight `/api/v1/auth/refresh` dựa trên HttpOnly Cookie để khôi phục/xoay vòng Access Token trong RAM.
  */
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  // [Bước 1] Nạp Bearer token và giữ nguyên multipart boundary nếu body là FormData
+async function performRefresh(): Promise<AuthResponse | null> {
+  if (inFlightRefresh) return inFlightRefresh;
+  inFlightRefresh = (async () => {
+    try {
+      const res = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        credentials: "include"
+      });
+      if (!res.ok) {
+        apiStorage.clear();
+        return null;
+      }
+      const auth = (await res.json()) as AuthResponse;
+      apiStorage.setSession(auth);
+      return auth;
+    } catch {
+      return null;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+  return inFlightRefresh;
+}
+
+/**
+ * Wrapper gọi API REST chuẩn hóa header JWT, HttpOnly Cookie (`credentials: "include"`),
+ * tự động làm mới Access Token 1 lần khi gặp 401 và bóc tách lỗi qua {@link ApiError}.
+ */
+async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const token = apiStorage.getAccessToken();
   const headers = new Headers(init.headers);
   if (token) {
@@ -70,8 +104,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  // [Bước 2] Thực thi fetch và bóc tách thông điệp lỗi từ JSON backend
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: "include" });
+
+  // Tự động xoay vòng Access Token 1 lần nếu hết hạn (bỏ qua nhóm auth public)
+  if (res.status === 401 && !retried && !path.startsWith("/api/v1/auth/")) {
+    const refreshed = await performRefresh();
+    if (refreshed) {
+      return request<T>(path, init, true);
+    }
+    sessionExpiredHandler?.();
+  }
+
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try {
@@ -90,10 +133,42 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const apiClient = {
   // Auth & Profile
-  login: (usernameOrEmail: string, password: string) =>
+  login: (usernameOrEmail: string, password: string, rememberMe = false) =>
     request<AuthResponse>("/api/v1/auth/login", {
       method: "POST",
-      body: JSON.stringify({ usernameOrEmail, password })
+      body: JSON.stringify({ usernameOrEmail, password, rememberMe })
+    }),
+  refreshSession: performRefresh,
+  logout: async (): Promise<void> => {
+    try {
+      await fetch("/api/v1/auth/logout", {
+        method: "POST",
+        credentials: "include"
+      });
+    } finally {
+      apiStorage.clear();
+    }
+  },
+  forgotPassword: (email: string) =>
+    request<{ email: string; expiresInSeconds: number; resendCooldownSeconds: number; message: string }>(
+      "/api/v1/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email })
+      }
+    ),
+  verifyResetOtp: (email: string, code: string) =>
+    request<{ resetToken: string; expiresInSeconds: number; message: string }>(
+      "/api/v1/auth/verify-reset-otp",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, code })
+      }
+    ),
+  resetPassword: (email: string, resetToken: string, newPassword: string) =>
+    request<void>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ email, resetToken, newPassword })
     }),
   register: (payload: { username: string; email: string; password: string; dateOfBirth: string; displayName?: string }) =>
     request<RegisterResponse>("/api/v1/auth/register", {
@@ -116,11 +191,14 @@ export const apiClient = {
       method: "PATCH",
       body: JSON.stringify({ displayName })
     }),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    request<void>("/api/v1/users/me/password", {
+  changePassword: async (currentPassword: string, newPassword: string): Promise<AuthResponse> => {
+    const rotated = await request<AuthResponse>("/api/v1/users/me/password", {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword })
-    }),
+    });
+    apiStorage.setSession(rotated);
+    return rotated;
+  },
   uploadAvatar: (file: File) => {
     const form = new FormData();
     form.append("file", file);

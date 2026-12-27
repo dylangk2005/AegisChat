@@ -2055,8 +2055,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   const handleLogoutClick = () => {
     stompService.disconnect();
-    apiStorage.clear();
-    onLogout();
+    void apiClient.logout().finally(() => {
+      onLogout();
+    });
   };
 
   const isMinor = user.accountType === "MINOR";

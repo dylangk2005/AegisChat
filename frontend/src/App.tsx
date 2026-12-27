@@ -1,21 +1,24 @@
 /**
- * Bộ định tuyến trung tâm của AegisChat, quản lý phiên đăng nhập, theme Aegis Ice / Aegis Midnight
- * và đồng bộ data-mode cho CSS Design System.
+ * Bộ định tuyến trung tâm của AegisChat, khôi phục phiên từ HttpOnly Cookie khi tải trang,
+ * giữ Access Token trong RAM và đồng bộ data-mode cho CSS Design System.
  */
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { apiStorage } from "@/services/apiClient";
+import { Loader2 } from "lucide-react";
+import { apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
 import { LandingPage } from "@/pages/LandingPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { ChatPage } from "@/pages/ChatPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
 import { SuperAdminControlPage } from "@/pages/SuperAdminControlPage";
 
 export function App() {
-  const [user, setUser] = useState<UserProfile | null>(() => apiStorage.getUser());
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [bootstrapping, setBootstrapping] = useState<boolean>(true);
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem("aegis_theme") === "dark");
 
   useEffect(() => {
@@ -24,6 +27,38 @@ export function App() {
     document.documentElement.classList.toggle("dark", darkMode);
     localStorage.setItem("aegis_theme", mode);
   }, [darkMode]);
+
+  useEffect(() => {
+    let active = true;
+    apiStorage.setOnSessionExpired(() => {
+      if (active) setUser(null);
+    });
+    void apiClient
+      .refreshSession()
+      .then((auth) => {
+        if (!active) return;
+        setUser(auth?.userProfile ?? null);
+      })
+      .finally(() => {
+        if (active) setBootstrapping(false);
+      });
+    return () => {
+      active = false;
+      apiStorage.setOnSessionExpired(null);
+    };
+  }, []);
+
+  if (bootstrapping) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-gray-50 text-gray-700 dark:bg-slate-950 dark:text-slate-200">
+        <img src="/logo.svg" alt="AegisChat" className="h-10 w-10" />
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+          <span>Đang khôi phục phiên đăng nhập...</span>
+        </div>
+      </div>
+    );
+  }
 
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
 
@@ -38,6 +73,10 @@ export function App() {
         <Route
           path="/register"
           element={user ? <Navigate to="/chat" replace /> : <RegisterPage onLoggedIn={setUser} />}
+        />
+        <Route
+          path="/forgot-password"
+          element={user ? <Navigate to="/chat" replace /> : <ForgotPasswordPage />}
         />
         <Route
           path="/chat"

@@ -1,8 +1,9 @@
 /**
  * Trang đăng nhập AegisChat theo phong cách Cruip Simple Light kết nối API thật.
+ * Hỗ trợ Ghi nhớ đăng nhập (HttpOnly Cookie 30 ngày vs Session Cookie) và để trống mặc định form.
  */
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
@@ -25,8 +26,12 @@ const SAMPLE_ACCOUNTS = [
 
 export function LoginPage({ onLoggedIn }: LoginPageProps) {
   const navigate = useNavigate();
-  const [usernameOrEmail, setUsernameOrEmail] = useState("hai");
-  const [password, setPassword] = useState("Aegis@2026");
+  const [searchParams] = useSearchParams();
+  const initialEmail = searchParams.get("email")?.trim() || "";
+
+  const [usernameOrEmail, setUsernameOrEmail] = useState(initialEmail);
+  const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +44,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
     setError(null);
     setUnverifiedEmail(null);
     try {
-      const auth = await apiClient.login(usernameOrEmail.trim(), password);
+      const auth = await apiClient.login(usernameOrEmail.trim(), password, rememberMe);
       apiStorage.setSession(auth);
       onLoggedIn(auth.userProfile);
       navigate("/chat");
@@ -79,6 +84,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
               value={usernameOrEmail}
               onChange={(e) => setUsernameOrEmail(e.target.value)}
               placeholder="Nhập tên đăng nhập hoặc email"
+              autoComplete="username"
               required
             />
           </div>
@@ -98,6 +104,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Nhập mật khẩu"
+                autoComplete="current-password"
                 required
               />
               <button
@@ -109,6 +116,29 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <label
+              htmlFor="login-remember"
+              className="inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-gray-600"
+            >
+              <input
+                id="login-remember"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>Ghi nhớ đăng nhập</span>
+            </label>
+
+            <Link
+              to="/forgot-password"
+              className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
+            >
+              Quên mật khẩu?
+            </Link>
           </div>
         </div>
 
