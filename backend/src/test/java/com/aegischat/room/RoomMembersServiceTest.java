@@ -505,6 +505,63 @@ class RoomMembersServiceTest {
     }
 
     @Test
+    void listMutualGroups_returnsSharedGroupsAndEmptyForSelf() {
+        assertThat(service.listMutualGroups(haiId, haiId)).isEmpty();
+
+        ChatRoomEntity sharedGroup = ChatRoomEntity.builder()
+                .id(groupId).roomType(RoomType.GROUP).name("Đồ án AegisChat")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+        when(chatRoomRepository.findMutualGroupRooms(haiId, tamId)).thenReturn(List.of(sharedGroup));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(List.of(
+                member(groupId, haiId, MemberRole.OWNER),
+                member(groupId, tamId, MemberRole.MEMBER)
+        ));
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of());
+
+        List<ChatRoomDto> mutual = service.listMutualGroups(haiId, tamId);
+        assertThat(mutual).hasSize(1);
+        assertThat(mutual.getFirst().name()).isEqualTo("Đồ án AegisChat");
+    }
+
+    @Test
+    void listRoomDtos_populatesGroupMemberCountAndOwnerFirstPreviewsMaxFour() {
+        UUID u1 = UUID.fromString("11111111-1111-4111-8111-000000000101");
+        UUID u2 = UUID.fromString("11111111-1111-4111-8111-000000000102");
+        UUID u3 = UUID.fromString("11111111-1111-4111-8111-000000000103");
+        UUID u4 = UUID.fromString("11111111-1111-4111-8111-000000000104");
+        UUID u5 = UUID.fromString("11111111-1111-4111-8111-000000000105");
+
+        RoomMemberEntity mOwner = member(groupId, u5, MemberRole.OWNER);
+        List<RoomMemberEntity> all = List.of(
+                member(groupId, u1, MemberRole.MEMBER),
+                member(groupId, u2, MemberRole.MEMBER),
+                member(groupId, u3, MemberRole.MEMBER),
+                member(groupId, u4, MemberRole.MEMBER),
+                mOwner
+        );
+
+        ChatRoomEntity g = ChatRoomEntity.builder().id(groupId).roomType(RoomType.GROUP).name("Big Group")
+                .createdAt(Instant.parse("2026-12-20T10:00:00Z")).build();
+        when(roomMemberRepository.findByUserIdAndFolderStatus(u5, FolderStatus.INBOX)).thenReturn(List.of(mOwner));
+        when(chatRoomRepository.findAllById(any())).thenReturn(List.of(g));
+        when(roomMemberRepository.findByRoomIdIn(any())).thenReturn(all);
+        when(chatMessageRepository.findLatestMessagesByRoomIds(any())).thenReturn(List.of());
+        when(userRepository.findAllById(any())).thenReturn(List.of(
+                user(u1, "u1", "Anh"),
+                user(u2, "u2", "Bình"),
+                user(u3, "u3", "Chi"),
+                user(u4, "u4", "Dũng"),
+                user(u5, "u5", "Zed Owner")
+        ));
+
+        List<ChatRoomDto> result = service.listRoomDtos(u5, FolderStatus.INBOX);
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().memberCount()).isEqualTo(5);
+        assertThat(result.getFirst().memberPreviews()).hasSize(4);
+        assertThat(result.getFirst().memberPreviews().getFirst().displayName()).isEqualTo("Zed Owner");
+    }
+
+    @Test
     void listRoomDtos_placesPinnedRoomsFirstAndHidesClearedUntilNewMessage() {
         UUID pinnedOldId = UUID.fromString("22222222-2222-4222-8222-000000000010");
         UUID clearedId = UUID.fromString("22222222-2222-4222-8222-000000000011");

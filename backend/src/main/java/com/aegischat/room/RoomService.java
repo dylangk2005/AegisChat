@@ -5,6 +5,7 @@ import com.aegischat.auth.UserRepository;
 import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.dto.ChatMessageViewDto;
 import com.aegischat.common.dto.RoomDtos.ChatRoomDto;
+import com.aegischat.common.dto.RoomDtos.GroupMemberAvatarDto;
 import com.aegischat.common.dto.RoomDtos.RoomMemberProfileDto;
 import com.aegischat.common.entity.ChatRoomEntity;
 import com.aegischat.common.entity.RoomMemberEntity;
@@ -83,6 +84,16 @@ public class RoomService {
                 .toList();
     }
 
+    /** Lấy danh sách các phòng nhóm chung mà cả hai người dùng đang cùng tham gia. */
+    @Transactional(readOnly = true)
+    public List<ChatRoomDto> listMutualGroups(UUID viewerId, UUID targetUserId) {
+        if (viewerId == null || targetUserId == null || viewerId.equals(targetUserId)) {
+            return List.of();
+        }
+        List<ChatRoomEntity> groups = chatRoomRepository.findMutualGroupRooms(viewerId, targetUserId);
+        return toRoomDtosForViewer(groups, viewerId, false);
+    }
+
     private List<ChatRoomDto> toRoomDtosForViewer(List<ChatRoomEntity> rooms, UUID viewerId, boolean filterHidden) {
         if (rooms.isEmpty()) {
             return List.of();
@@ -91,6 +102,7 @@ public class RoomService {
         List<String> roomIdStrings = allRoomIds.stream().map(UUID::toString).toList();
 
         Map<UUID, UUID> peerByRoomId = new HashMap<>();
+        Map<UUID, List<RoomMemberEntity>> groupMembersByRoom = new HashMap<>();
         Map<UUID, RoomMemberEntity> viewerMemberByRoom = new HashMap<>();
         Map<String, String> nicknameByRoomAndUser = new HashMap<>();
         Map<UUID, Instant> maxOtherDeliveredByRoom = new HashMap<>();
@@ -103,6 +115,9 @@ public class RoomService {
         List<RoomMemberEntity> memberships = roomMemberRepository.findByRoomIdIn(allRoomIds);
         if (memberships != null) {
             for (RoomMemberEntity m : memberships) {
+                if (roomTypeById.get(m.getRoomId()) == RoomType.GROUP) {
+                    groupMembersByRoom.computeIfAbsent(m.getRoomId(), k -> new ArrayList<>()).add(m);
+                }
                 if (m.getUserId().equals(viewerId)) {
                     viewerMemberByRoom.put(m.getRoomId(), m);
                 } else {
@@ -140,6 +155,11 @@ public class RoomService {
         }
 
         Set<UUID> neededUserIds = new HashSet<>(peerByRoomId.values());
+        for (List<RoomMemberEntity> gms : groupMembersByRoom.values()) {
+            for (RoomMemberEntity gm : gms) {
+                neededUserIds.add(gm.getUserId());
+            }
+        }
         for (ChatMessageDocument doc : latestByRoomId.values()) {
             UUID sid = parseUuidOrNull(doc.getSenderId());
             if (sid != null) {
@@ -223,14 +243,33 @@ public class RoomService {
                         dto.id(), peerName, dto.roomType(), peerAvatar,
                         dto.themeColor(), dto.createdBy(), dto.createdAt(), peerId,
                         preview, lastAt, senderId, senderName, lastType, lastStatus,
-                        peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread
+                        peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread,
+                        2, List.of()
                 );
             }
+            List<RoomMemberEntity> gms = groupMembersByRoom.getOrDefault(room.getId(), List.of());
+            List<GroupMemberAvatarDto> memberPreviews = gms.stream()
+                    .filter(gm -> usersById.containsKey(gm.getUserId()))
+                    .sorted(Comparator
+                            .comparingInt((RoomMemberEntity gm) -> gm.getMemberRole() == MemberRole.OWNER ? 0 : 1)
+                            .thenComparing(gm -> {
+                                UserEntity u = usersById.get(gm.getUserId());
+                                return u != null && u.getDisplayName() != null
+                                        ? u.getDisplayName().toLowerCase(Locale.ROOT)
+                                        : "";
+                            }))
+                    .limit(4)
+                    .map(gm -> {
+                        UserEntity u = usersById.get(gm.getUserId());
+                        return new GroupMemberAvatarDto(u.getId(), u.getDisplayName(), u.getAvatarObjectKey());
+                    })
+                    .toList();
             return new ChatRoomDto(
                     dto.id(), dto.name(), dto.roomType(), dto.avatarObjectKey(),
                     dto.themeColor(), dto.createdBy(), dto.createdAt(), null,
                     preview, lastAt, senderId, senderName, lastType, lastStatus,
-                    peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread
+                    peerMaxDelivered, peerMaxRead, isMuted, pinnedAt, unreadCount, markedUnread,
+                    gms.size(), memberPreviews
             );
         }).filter(Objects::nonNull).sorted(
                 Comparator.comparing((ChatRoomDto d) -> d.pinnedAt() != null ? 0 : 1)

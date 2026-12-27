@@ -30,6 +30,8 @@ public interface RoomMapper {
     @Mapping(target = "pinnedAt", ignore = true)
     @Mapping(target = "unreadCount", ignore = true)
     @Mapping(target = "markedUnread", ignore = true)
+    @Mapping(target = "memberCount", ignore = true)
+    @Mapping(target = "memberPreviews", ignore = true)
     ChatRoomDto toRoomDto(ChatRoomEntity entity);
 
     @Mapping(source = "muted", target = "isMuted")

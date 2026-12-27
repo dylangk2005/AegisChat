@@ -62,6 +62,15 @@ public class RoomController {
         return ResponseEntity.ok(roomService.listRoomDtos(claims.userId(), folder));
     }
 
+    /** Liệt kê các nhóm chung giữa người dùng hiện tại và một người dùng khác. */
+    @GetMapping("/mutual/{targetUserId}")
+    public ResponseEntity<List<ChatRoomDto>> listMutualGroups(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID targetUserId
+    ) {
+        return ResponseEntity.ok(roomService.listMutualGroups(claims.userId(), targetUserId));
+    }
+
     /** Tạo phòng 1-1 hoặc nhóm mới (yêu cầu thành viên nhóm đã là bạn bè ACCEPTED). */
     @PostMapping
     public ResponseEntity<ChatRoomDto> createRoom(

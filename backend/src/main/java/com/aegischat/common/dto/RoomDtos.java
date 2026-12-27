@@ -9,6 +9,7 @@ import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.enums.TrustLogStatus;
 import com.aegischat.common.enums.TrustReasonType;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -17,6 +18,12 @@ import java.util.UUID;
 public final class RoomDtos {
 
     private RoomDtos() {}
+
+    public record GroupMemberAvatarDto(
+            UUID userId,
+            String displayName,
+            String avatarObjectKey
+    ) {}
 
     public record ChatRoomDto(
             UUID id,
@@ -38,7 +45,9 @@ public final class RoomDtos {
             boolean isMuted,
             Instant pinnedAt,
             int unreadCount,
-            boolean markedUnread
+            boolean markedUnread,
+            int memberCount,
+            List<GroupMemberAvatarDto> memberPreviews
     ) {}
 
     public record RoomMemberDto(
