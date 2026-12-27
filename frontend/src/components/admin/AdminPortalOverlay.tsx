@@ -365,7 +365,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       const updated = await apiClient.claimTicket(selectedTicket.id);
       setSelectedTicket(updated);
       setTickets((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-      notify(`Đã nhận xử lý phiếu #${updated.id.slice(0, 8)} — bạn có thể đưa ra quyết định.`);
+      notify(`Đã nhận xử lý phiếu #${updated.id.slice(0, 8)}. Bạn có thể đưa ra quyết định ngay bây giờ.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không thể nhận phiếu.");
     }
@@ -1464,7 +1464,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                           className="text-[11.5px] p-2 rounded-lg"
                           style={{ background: "var(--brand-tint)", color: "var(--brand-tint-text)" }}
                         >
-                          Tài khoản trẻ em (&lt; 18 tuổi) — Luôn bật bộ lọc bảo vệ tối đa.
+                          Tài khoản dưới 18 tuổi. Hệ thống luôn bật chế độ bảo vệ tối đa.
                         </div>
                       )}
                     </div>
@@ -2021,34 +2021,52 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       {/* Confirm Modal: Huấn luyện cập nhật AI */}
       {retrainModalOpen && (
         <div className="confirm-modal-backdrop" onClick={() => !busy && setRetrainModalOpen(false)}>
-          <div className="confirm-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-base">Huấn luyện cập nhật mô hình AI</h3>
-              <button type="button" className="icon-circle" onClick={() => setRetrainModalOpen(false)}>
+          <div className="confirm-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="confirm-header">
+              <div className="confirm-header-main">
+                <span className="confirm-icon-badge brand">
+                  <RefreshCw className={`h-5 w-5 ${busy ? "animate-spin" : ""}`} />
+                </span>
+                <h3 className="confirm-title">Cập nhật mô hình AI</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={busy}
+                aria-label="Đóng"
+                onClick={() => setRetrainModalOpen(false)}
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Hệ thống sẽ lấy các mẫu kiểm duyệt đã xác nhận (hiện có{" "}
-              <strong style={{ color: "var(--text-primary)" }}>{activeModel?.newSampleCount ?? 0} mẫu mới</strong>) để
-              tinh chỉnh mô hình và đánh giá lại trước khi phát hành.
-            </p>
-            {(activeModel?.newSampleCount ?? 0) === 0 && (
-              <div className="rounded-xl p-2.5 text-xs" style={{ background: "var(--warn-bg)", color: "var(--warn)" }}>
-                Hiện chưa có mẫu mới trong hàng đợi; hãy duyệt thêm phiếu ở tab Duyệt nội dung để đạt chất lượng tốt nhất.
+            <div className="confirm-body">
+              <p className="confirm-desc">
+                Hệ thống sẽ dùng{" "}
+                <strong>{activeModel?.newSampleCount ?? 0} mẫu đã xác nhận</strong> để tinh chỉnh và đánh giá lại mô hình
+                trước khi phát hành.
+              </p>
+              {(activeModel?.newSampleCount ?? 0) === 0 && (
+                <p
+                  className="confirm-note"
+                  style={{ background: "var(--warn-bg)", color: "var(--warn)", borderColor: "transparent" }}
+                >
+                  Hiện chưa có mẫu mới trong hàng đợi. Hãy duyệt thêm phiếu ở mục Duyệt nội dung để đạt chất lượng tốt
+                  nhất.
+                </p>
+              )}
+              <div>
+                <label className="field-label">Tên phiên bản mới (tùy chọn)</label>
+                <input
+                  className="field-input"
+                  placeholder="Để trống để tự tăng (vd: v1.1.0)"
+                  value={retrainTag}
+                  onChange={(e) => setRetrainTag(e.target.value)}
+                  style={{ marginBottom: 0 }}
+                />
               </div>
-            )}
-            <div>
-              <label className="field-label">Tên phiên bản mới (tùy chọn)</label>
-              <input
-                className="field-input"
-                placeholder="Để trống để tự tăng (vd: v1.1.0)"
-                value={retrainTag}
-                onChange={(e) => setRetrainTag(e.target.value)}
-                style={{ marginBottom: 0 }}
-              />
             </div>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="confirm-footer">
               <button
                 type="button"
                 className="aegis-btn aegis-btn-subtle"
@@ -2074,21 +2092,35 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       {/* Confirm Modal: Khôi phục phiên bản */}
       {rollbackTarget && (
         <div className="confirm-modal-backdrop" onClick={() => !busy && setRollbackTarget(null)}>
-          <div className="confirm-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-base">Xác nhận khôi phục mô hình</h3>
-              <button type="button" className="icon-circle" onClick={() => setRollbackTarget(null)}>
+          <div className="confirm-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="confirm-header">
+              <div className="confirm-header-main">
+                <span className="confirm-icon-badge brand">
+                  <RotateCcw className="h-5 w-5" />
+                </span>
+                <h3 className="confirm-title">Khôi phục phiên bản mô hình?</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={busy}
+                aria-label="Đóng"
+                onClick={() => setRollbackTarget(null)}
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Bạn có chắc chắn muốn chuyển toàn bộ luồng kiểm duyệt về phiên bản{" "}
-              <strong className="mono" style={{ color: "var(--text-primary)" }}>
-                {rollbackTarget.versionTag}
-              </strong>
-              ? Thao tác này có hiệu lực ngay lập tức.
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="confirm-body">
+              <p className="confirm-desc">
+                Bạn muốn đưa toàn bộ hệ thống kiểm duyệt về phiên bản{" "}
+                <strong className="mono">{rollbackTarget.versionTag}</strong>?
+              </p>
+              <p className="confirm-note">
+                Thay đổi sẽ có hiệu lực ngay lập tức đối với mọi ảnh và video gửi mới.
+              </p>
+            </div>
+            <div className="confirm-footer">
               <button
                 type="button"
                 className="aegis-btn aegis-btn-subtle"
@@ -2104,7 +2136,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                 onClick={() => void handleRollbackConfirm()}
               >
                 <RotateCcw className="h-4 w-4" />
-                {busy ? "Đang khôi phục..." : "Xác nhận khôi phục"}
+                {busy ? "Đang khôi phục..." : "Khôi phục phiên bản"}
               </button>
             </div>
           </div>
