@@ -1,10 +1,11 @@
 /**
  * Bubble hiển thị tin nhắn video khớp 1:1 DESIGN_SYSTEM.md mục 4.2 (zone Nam):
  * - [SECURITY] Không render <video> khi `mediaUrl === null` hoặc `MINOR` chưa duyệt SAFE.
+ * - Nút `Xem video` / `Ẩn lại` cố định tuyệt đối ở góc trên phải (top: 10px, right: 10px), không đè controls đáy.
  * - `ADULT` mở khóa xong phát video sạch, không gắn thanh mốc thời gian nghi ngờ trong chat người dùng.
  */
 import { useState } from "react";
-import { Ban, EyeOff, Loader2, ShieldOff } from "lucide-react";
+import { Ban, Eye, EyeOff, Loader2, Maximize2, ShieldOff } from "lucide-react";
 import type { UserProfile } from "@/types/chat";
 import type { ChatMessageView } from "@/types/moderation";
 
@@ -12,6 +13,7 @@ interface VideoMessageBubbleProps {
   message: ChatMessageView;
   viewer: UserProfile;
   onAppealOrReport: (msg: ChatMessageView, type: "FALSE_POSITIVE_APPEAL" | "FALSE_NEGATIVE_REPORT") => void;
+  onOpenLightbox?: (msg: ChatMessageView) => void;
 }
 
 function formatDuration(seconds?: number): string | null {
@@ -21,7 +23,12 @@ function formatDuration(seconds?: number): string | null {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function VideoMessageBubble({ message, viewer, onAppealOrReport }: VideoMessageBubbleProps) {
+export function VideoMessageBubble({
+  message,
+  viewer,
+  onAppealOrReport,
+  onOpenLightbox
+}: VideoMessageBubbleProps) {
   const [revealed, setRevealed] = useState(false);
 
   const status = message.moderationStatus;
@@ -96,94 +103,111 @@ export function VideoMessageBubble({ message, viewer, onAppealOrReport }: VideoM
     );
   }
 
-  const shouldBlur = status === "BLURRED" && viewer.personalShield !== "OFF" && !revealed;
+  const canToggleBlur = status === "BLURRED" && viewer.personalShield !== "OFF";
+  const shouldBlur = canToggleBlur && !revealed;
+  const showReportBtn = status === "BLURRED" || !isSender;
 
   return (
-    <div className="video-card">
-      <div className="relative">
+    <div className={`video-card ${shouldBlur ? "is-blurred" : ""}`}>
+      <div className="video-stage">
         <video
           src={message.mediaUrl}
           controls={!shouldBlur}
           preload="metadata"
-          className={`w-full max-h-64 bg-slate-950 transition duration-300 ${
-            shouldBlur ? "blur-xl brightness-50 pointer-events-none" : ""
-          }`}
+          className={`video-card-player ${shouldBlur ? "is-blurred" : ""}`}
         />
 
-        {status === "BLURRED" && revealed && viewer.personalShield !== "OFF" && (
+        {canToggleBlur && (
           <button
             type="button"
-            className="pill-show"
-            onClick={() => setRevealed(false)}
-            style={{
-              position: "absolute",
-              top: 8,
-              right: 8,
-              background: "rgba(15, 23, 42, 0.72)",
-              backdropFilter: "blur(6px)"
+            className="media-toggle-pill"
+            aria-pressed={revealed}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRevealed((cur) => !cur);
             }}
           >
-            Ẩn lại
+            {shouldBlur ? (
+              <>
+                <Eye className="h-3.5 w-3.5" />
+                <span>Xem video</span>
+              </>
+            ) : (
+              <>
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Ẩn lại</span>
+              </>
+            )}
           </button>
         )}
 
         {shouldBlur && (
           <div className="x-overlay">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5">
-                <EyeOff className="h-4 w-4 text-amber-300 shrink-0" />
-                <span
-                  className="aegis-badge"
-                  style={{
-                    background: "rgba(217, 119, 6, 0.28)",
-                    color: "#FDE68A",
-                    borderColor: "rgba(251, 191, 36, 0.4)"
-                  }}
-                >
-                  Video bị ẩn
-                </span>
+            <div className="x-overlay-head">
+              <span className="x-overlay-badge">
+                <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                <span>{durLabel ? `Video bị ẩn • ${durLabel}` : "Video bị ẩn"}</span>
               </span>
-              {durLabel && <span className="mono text-[11px] text-slate-300">{durLabel}</span>}
             </div>
-            <div className="text-xs leading-relaxed text-slate-200">
-              {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}
+
+            <div className="x-overlay-center">
+              <div className="x-overlay-icon-ring" aria-hidden="true">
+                <EyeOff className="h-4 w-4" />
+              </div>
+              <p className="x-overlay-reason">
+                {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}
+              </p>
             </div>
-            <div className="flex items-center justify-between gap-2">
+
+            <div className="x-overlay-foot">
               <button
                 type="button"
-                className="pill-show"
-                style={{ border: "none", background: "transparent", color: "#CBD5E1", padding: "4px 0", fontWeight: 500 }}
-                onClick={() => onAppealOrReport(message, "FALSE_POSITIVE_APPEAL")}
+                className="x-overlay-report-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAppealOrReport(message, "FALSE_POSITIVE_APPEAL");
+                }}
               >
                 Báo cáo nhầm
-              </button>
-              <button type="button" className="pill-show" onClick={() => setRevealed(true)}>
-                Xem video
               </button>
             </div>
           </div>
         )}
-      </div>
 
-      {!shouldBlur && !(status === "BLURRED" && revealed) && (status === "BLURRED" || !isSender) && (
-        <button
-          type="button"
-          className="pill-show"
-          style={{
-            position: "absolute",
-            top: 8,
-            right: 8,
-            fontSize: 11,
-            padding: "2px 9px",
-            background: "rgba(15, 23, 42, 0.65)"
-          }}
-          onClick={() =>
-            onAppealOrReport(message, status === "BLURRED" ? "FALSE_POSITIVE_APPEAL" : "FALSE_NEGATIVE_REPORT")
-          }
-        >
-          {status === "BLURRED" ? "Báo cáo nhầm" : "Báo cáo"}
-        </button>
-      )}
+        {!shouldBlur && (onOpenLightbox || showReportBtn) && (
+          <div className="media-top-left-bar">
+            {onOpenLightbox && (
+              <button
+                type="button"
+                className="media-chip-btn"
+                title="Phóng to video"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLightbox(message);
+                }}
+              >
+                <Maximize2 className="h-3 w-3" />
+                <span>Phóng to</span>
+              </button>
+            )}
+            {showReportBtn && (
+              <button
+                type="button"
+                className="media-chip-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAppealOrReport(
+                    message,
+                    status === "BLURRED" ? "FALSE_POSITIVE_APPEAL" : "FALSE_NEGATIVE_REPORT"
+                  );
+                }}
+              >
+                {status === "BLURRED" ? "Báo cáo nhầm" : "Báo cáo"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
