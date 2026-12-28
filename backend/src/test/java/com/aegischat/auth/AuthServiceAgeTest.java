@@ -375,4 +375,56 @@ class AuthServiceAgeTest {
         ApiException ex = assertThrows(ApiException.class, () -> fullAuth.refreshWithRememberState(oldRefresh));
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatus());
     }
+
+    @Test
+    void passwordPolicyRejectsWeakPasswordsOnRegisterResetAndChange() {
+        assertFalse(PasswordPolicy.isValid("Ab1!"));
+        assertFalse(PasswordPolicy.isValid("abcdef1!"));
+        assertFalse(PasswordPolicy.isValid("Abcdefg!"));
+        assertFalse(PasswordPolicy.isValid("Abcdefg1"));
+        assertFalse(PasswordPolicy.isValid("Abcdef 1"));
+        assertTrue(PasswordPolicy.isValid("Secret@123"));
+        assertTrue(PasswordPolicy.isValid("MậtKhẩu#9"));
+
+        ApiException regEx = assertThrows(ApiException.class, () -> authService.register(new RegisterRequest(
+                "weak_user",
+                "weak@aegischat.local",
+                "weakpass1",
+                LocalDate.of(2000, 1, 1),
+                "Weak User"
+        )));
+        assertEquals(HttpStatus.BAD_REQUEST, regEx.getStatus());
+        assertEquals(com.aegischat.common.exception.ErrorCode.REQ_VALIDATION_FAILED, regEx.getErrorCode());
+        verifyNoInteractions(userRepository);
+
+        UUID userId = UUID.randomUUID();
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setPasswordHash("old_hash");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("Old@1234", "old_hash")).thenReturn(true);
+
+        ApiException changeEx = assertThrows(
+                ApiException.class,
+                () -> authService.changePassword(userId, "Old@1234", "weakpass1")
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, changeEx.getStatus());
+        assertEquals(com.aegischat.common.exception.ErrorCode.REQ_VALIDATION_FAILED, changeEx.getErrorCode());
+
+        PasswordResetService resetService = mock(PasswordResetService.class);
+        TokenRevocationService revocationService = mock(TokenRevocationService.class);
+        AuthService fullAuth = new AuthService(
+                userRepository, passwordEncoder, jwtTokenProvider,
+                emailVerificationService, resetService, revocationService, fixedClock
+        );
+        ApiException resetEx = assertThrows(
+                ApiException.class,
+                () -> fullAuth.resetPassword(new com.aegischat.common.dto.AuthDtos.ResetPasswordRequest(
+                        "hai@example.com", "tok-123", "weakpass1"
+                ))
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, resetEx.getStatus());
+        assertEquals(com.aegischat.common.exception.ErrorCode.REQ_VALIDATION_FAILED, resetEx.getErrorCode());
+        verify(resetService, never()).consumeResetToken(any(), any());
+    }
 }

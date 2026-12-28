@@ -61,8 +61,14 @@ export function AuthSplitLayout({ mode, title, subtitle, children }: AuthSplitLa
 
           {/* Cột trái: Form tối giản */}
           <div className="w-full flex flex-col justify-center px-4 sm:px-6">
-            <div className="mx-auto w-full max-w-sm py-20 md:py-24">
-              <div className="sl-auth-enter mb-8">
+            <div
+              className={`mx-auto w-full ${
+                mode === "register"
+                  ? "max-w-[460px] py-12 md:py-16"
+                  : "max-w-sm py-20 md:py-24"
+              }`}
+            >
+              <div className={`sl-auth-enter ${mode === "register" ? "mb-6" : "mb-8"}`}>
                 <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900">
                   {title}
                 </h1>

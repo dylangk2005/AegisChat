@@ -150,6 +150,7 @@ public class AuthService {
      */
     @Transactional
     public RegisterResponse register(RegisterRequest req) {
+        PasswordPolicy.validateOrThrow(req.password());
         String normalizedUsername = req.username().trim();
         String normalizedEmail = req.email().trim().toLowerCase();
 
@@ -366,6 +367,7 @@ public class AuthService {
         if (passwordResetService == null) {
             throw new ApiException(ErrorCode.EXT_MAIL_UNAVAILABLE, "Dịch vụ đặt lại mật khẩu chưa sẵn sàng.");
         }
+        PasswordPolicy.validateOrThrow(req.newPassword());
         String normalizedEmail = req.email().trim().toLowerCase();
         passwordResetService.consumeResetToken(normalizedEmail, req.resetToken());
 
@@ -463,9 +465,7 @@ public class AuthService {
         if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
             throw new ApiException(ErrorCode.AUTH_PASSWORD_INCORRECT);
         }
-        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 128) {
-            throw new ApiException(ErrorCode.REQ_VALIDATION_FAILED, "Mật khẩu mới phải từ 8 đến 128 ký tự.");
-        }
+        PasswordPolicy.validateOrThrow(newPassword);
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
             throw new ApiException(ErrorCode.AUTH_PASSWORD_UNCHANGED);
         }

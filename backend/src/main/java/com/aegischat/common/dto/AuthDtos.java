@@ -23,7 +23,7 @@ public final class AuthDtos {
     public record RegisterRequest(
             @NotBlank String username,
             @NotBlank @Email String email,
-            @NotBlank String password,
+            @NotBlank @Size(min = 8, max = 128) String password,
             @NotNull LocalDate dateOfBirth,
             String displayName
     ) {}

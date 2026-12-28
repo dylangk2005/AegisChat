@@ -4,9 +4,11 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, MailCheck } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Eye, EyeOff, KeyRound, MailCheck } from "lucide-react";
 import { apiClient } from "@/services/apiClient";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
+import { evaluatePasswordPolicy, PASSWORD_POLICY_ERROR } from "@/utils/passwordPolicy";
 
 type ResetStep = "email" | "otp" | "password" | "done";
 
@@ -19,6 +21,7 @@ export function ForgotPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false);
 
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +85,7 @@ export function ForgotPasswordPage() {
     try {
       const res = await apiClient.verifyResetOtp(email.trim().toLowerCase(), cleanedCode);
       setResetToken(res.resetToken);
+      setPasswordSubmitted(false);
       setInfo(res.message);
       setStep("password");
     } catch (err) {
@@ -93,13 +97,14 @@ export function ForgotPasswordPage() {
 
   const handleResetPassword = async (e: FormEvent) => {
     e.preventDefault();
+    setPasswordSubmitted(true);
     setError(null);
-    if (newPassword.length < 8) {
-      setError("Mật khẩu mới cần ít nhất 8 ký tự.");
+    if (!evaluatePasswordPolicy(newPassword).isValid) {
+      setError(PASSWORD_POLICY_ERROR);
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("Xác nhận mật khẩu chưa khớp.");
+      setError("Mật khẩu xác nhận chưa khớp.");
       return;
     }
     setLoading(true);
@@ -143,7 +148,7 @@ export function ForgotPasswordPage() {
       <AuthSplitLayout
         mode="login"
         title="Mật khẩu mới"
-        subtitle="Thiết lập mật khẩu mạnh ít nhất 8 ký tự cho tài khoản của bạn."
+        subtitle="Thiết lập mật khẩu mới an toàn cho tài khoản của bạn."
       >
         <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4">
           {info && (
@@ -164,7 +169,7 @@ export function ForgotPasswordPage() {
                 type={showNewPwd ? "text" : "password"}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Nhập mật khẩu mới (tối thiểu 8 ký tự)"
+                placeholder="Nhập mật khẩu mới"
                 autoComplete="new-password"
                 required
               />
@@ -177,6 +182,7 @@ export function ForgotPasswordPage() {
                 {showNewPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            <PasswordRequirements password={newPassword} showErrors={passwordSubmitted} />
           </div>
 
           <div>
@@ -186,7 +192,13 @@ export function ForgotPasswordPage() {
             <div className="relative">
               <input
                 id="reset-confirm-pwd"
-                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                className={`w-full rounded-lg border bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:outline-none focus:ring-2 ${
+                  confirmPassword.length === 0
+                    ? "border-gray-200 focus:border-blue-400 focus:ring-blue-500/15"
+                    : confirmPassword === newPassword
+                      ? "border-emerald-300 focus:border-emerald-400 focus:ring-emerald-500/15"
+                      : "border-red-300 focus:border-red-400 focus:ring-red-500/15"
+                }`}
                 type={showConfirmPwd ? "text" : "password"}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -203,6 +215,15 @@ export function ForgotPasswordPage() {
                 {showConfirmPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            {confirmPassword.length > 0 && confirmPassword !== newPassword && (
+              <p className="mt-1.5 text-xs text-red-600">Mật khẩu xác nhận chưa khớp.</p>
+            )}
+            {confirmPassword.length > 0 && confirmPassword === newPassword && (
+              <p className="mt-1.5 inline-flex items-center gap-1 text-xs text-emerald-600">
+                <Check className="h-3.5 w-3.5" />
+                <span>Mật khẩu đã khớp.</span>
+              </p>
+            )}
           </div>
 
           {error && (
