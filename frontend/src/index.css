@@ -63,6 +63,11 @@ body {
   overflow: hidden;
 }
 
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
 body {
   font-family: "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
   color: var(--text-primary);
