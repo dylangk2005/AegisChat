@@ -2,7 +2,7 @@
  * Lớp giao tiếp HTTP tập trung tới Backend Spring Boot (cổng 8088).
  * Tự động đọc Access JWT từ localStorage, gắn header Authorization và chuẩn hóa lỗi qua {@link ApiError}.
  */
-import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
+import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, PresenceStatus, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
 import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
 
@@ -248,6 +248,11 @@ export const apiClient = {
     }),
   trustHistory: () => request<TrustScoreLogItem[]>("/api/v1/users/me/trust-history"),
   searchUsers: (q: string) => request<UserSearchItem[]>(`/api/v1/users/search?q=${encodeURIComponent(q)}`),
+  queryPresence: (userIds: string[]) =>
+    request<Record<string, PresenceStatus>>("/api/v1/presence/query", {
+      method: "POST",
+      body: JSON.stringify({ userIds })
+    }),
 
   // Friends
   listFriends: () => request<FriendshipItem[]>("/api/v1/friends"),

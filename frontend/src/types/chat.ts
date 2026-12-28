@@ -97,3 +97,9 @@ export interface RoomMemberProfile {
   lastDeliveredAt?: string | null;
   lastReadAt?: string | null;
 }
+
+export interface PresenceStatus {
+  userId: string;
+  online: boolean;
+  lastSeenAt?: string | null;
+}
