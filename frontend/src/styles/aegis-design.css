@@ -1761,3 +1761,42 @@ body[data-mode="dark"] .receipt-popover {
   .admin-toolbar .search-pill { flex: 1 1 100% !important; }
   .bar-row { grid-template-columns: 118px 1fr 40px; gap: 8px; }
 }
+
+/* ==================== ONBOARDING SPOTLIGHT TOUR MOTION ==================== */
+@keyframes aegisTourBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes aegisTourCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes aegisTourStepFwd {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes aegisTourStepBwd {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.aegis-tour-backdrop-in {
+  animation: aegisTourBackdropIn 240ms ease-out forwards;
+}
+.aegis-tour-card-in {
+  animation: aegisTourCardIn 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aegis-tour-step-fwd {
+  animation: aegisTourStepFwd 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aegis-tour-step-bwd {
+  animation: aegisTourStepBwd 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aegis-tour-backdrop-in,
+  .aegis-tour-card-in,
+  .aegis-tour-step-fwd,
+  .aegis-tour-step-bwd {
+    animation-duration: 1ms !important;
+    transform: none !important;
+  }
+}

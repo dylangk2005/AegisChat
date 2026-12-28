@@ -3,10 +3,13 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Eye, EyeOff, MailCheck } from "lucide-react";
+import { Check, Eye, EyeOff, MailCheck } from "lucide-react";
 import { apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
+import { ONBOARDING_JUST_REGISTERED_KEY } from "@/components/chat/OnboardingCarouselModal";
+import { evaluatePasswordPolicy, PASSWORD_POLICY_ERROR } from "@/utils/passwordPolicy";
 
 interface RegisterPageProps {
   onLoggedIn: (user: UserProfile) => void;
@@ -24,12 +27,13 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
   const [dateOfBirth, setDateOfBirth] = useState("");
   const todayIso = new Date().toISOString().split("T")[0];
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const [otpCode, setOtpCode] = useState("");
-  const [info, setInfo] = useState<string | null>(
-    verifyEmailParam ? `Nhập mã OTP 6 chữ số đã gửi về ${verifyEmailParam} để kích hoạt tài khoản.` : null
-  );
+  const [resent, setResent] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,9 +49,20 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setSubmitted(true);
     setError(null);
-    setInfo(null);
+    setResent(false);
+
+    if (!evaluatePasswordPolicy(password).isValid) {
+      setError(PASSWORD_POLICY_ERROR);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Mật khẩu xác nhận chưa khớp.");
+      return;
+    }
+
+    setLoading(true);
     try {
       const res = await apiClient.register({
         username: username.trim(),
@@ -59,7 +74,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
       setEmail(res.email);
       setOtpCode("");
       setCooldownSec(res.resendCooldownSeconds);
-      setInfo(res.message);
+      setResent(false);
       setStep("otp");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng ký thất bại.");
@@ -80,6 +95,11 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
     try {
       const auth = await apiClient.verifyEmail(email.trim(), cleaned);
       apiStorage.setSession(auth);
+      try {
+        sessionStorage.setItem(ONBOARDING_JUST_REGISTERED_KEY, auth.userProfile.id);
+      } catch {
+        /* ignore storage errors */
+      }
       onLoggedIn(auth.userProfile);
       navigate("/chat");
     } catch (err) {
@@ -93,11 +113,11 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
     if (cooldownSec > 0 || resending || !email.trim()) return;
     setResending(true);
     setError(null);
-    setInfo(null);
+    setResent(false);
     try {
       const res = await apiClient.resendVerification(email.trim());
       setCooldownSec(res.resendCooldownSeconds);
-      setInfo(res.message);
+      setResent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể gửi lại mã xác thực.");
     } finally {
@@ -113,24 +133,11 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
             <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
             <div>
               <p className="font-medium">Kiểm tra hộp thư của bạn</p>
-              <p className="mt-0.5 text-blue-800/85">
-                {info || `Mã OTP 6 chữ số đã được gửi tới ${email}. Mã có hiệu lực trong 10 phút.`}
+              <p className="mt-0.5 leading-relaxed text-blue-800/85">
+                {resent ? "Đã gửi lại mã xác thực OTP mới tới " : "Mã xác thực OTP 6 chữ số đã được gửi tới "}
+                <strong className="font-semibold text-blue-950">{email}</strong>. Mã có hiệu lực trong 10 phút.
               </p>
             </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="otp-email">
-              Email nhận mã
-            </label>
-            <input
-              id="otp-email"
-              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-700 shadow-sm focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
           </div>
 
           <div>
@@ -143,6 +150,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
+              autoFocus
               maxLength={6}
               value={otpCode}
               onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -198,68 +206,72 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
     <AuthSplitLayout mode="register" title="Tạo tài khoản mới">
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="space-y-3.5">
-          <div>
-            <label
-              className="mb-1.5 block text-sm font-medium text-gray-700"
-              htmlFor="reg-username"
-            >
-              Tên đăng nhập
-            </label>
-            <input
-              id="reg-username"
-              className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Nhập tên đăng nhập"
-              required
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                className="mb-1.5 block text-sm font-medium text-gray-700"
+                htmlFor="reg-username"
+              >
+                Tên đăng nhập
+              </label>
+              <input
+                id="reg-username"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Nhập tên đăng nhập"
+                required
+              />
+            </div>
+
+            <div>
+              <label
+                className="mb-1.5 block text-sm font-medium text-gray-700"
+                htmlFor="reg-displayname"
+              >
+                Tên hiển thị
+              </label>
+              <input
+                id="reg-displayname"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Nhập tên hiển thị"
+              />
+            </div>
           </div>
 
-          <div>
-            <label
-              className="mb-1.5 block text-sm font-medium text-gray-700"
-              htmlFor="reg-displayname"
-            >
-              Tên hiển thị
-            </label>
-            <input
-              id="reg-displayname"
-              className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Nhập tên hiển thị"
-            />
-          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-7">
+              <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="reg-email">
+                Email
+              </label>
+              <input
+                id="reg-email"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Nhập địa chỉ email"
+                required
+              />
+            </div>
 
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="reg-email">
-              Email
-            </label>
-            <input
-              id="reg-email"
-              className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Nhập địa chỉ email"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="reg-dob">
-              Ngày sinh
-            </label>
-            <input
-              id="reg-dob"
-              className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
-              type="date"
-              min="1900-01-01"
-              max={todayIso}
-              value={dateOfBirth}
-              onChange={(e) => setDateOfBirth(e.target.value)}
-              required
-            />
+            <div className="sm:col-span-5">
+              <label className="mb-1.5 block text-sm font-medium text-gray-700" htmlFor="reg-dob">
+                Ngày sinh
+              </label>
+              <input
+                id="reg-dob"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 shadow-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+                type="date"
+                min="1900-01-01"
+                max={todayIso}
+                value={dateOfBirth}
+                onChange={(e) => setDateOfBirth(e.target.value)}
+                required
+              />
+            </div>
           </div>
 
           <div>
@@ -277,6 +289,7 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Nhập mật khẩu"
+                autoComplete="new-password"
                 required
               />
               <button
@@ -288,6 +301,51 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            <PasswordRequirements password={password} showErrors={submitted} />
+          </div>
+
+          <div>
+            <label
+              className="mb-1.5 block text-sm font-medium text-gray-700"
+              htmlFor="reg-confirm-password"
+            >
+              Xác nhận mật khẩu
+            </label>
+            <div className="relative">
+              <input
+                id="reg-confirm-password"
+                className={`w-full rounded-lg border bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm focus:outline-none focus:ring-2 ${
+                  confirmPassword.length === 0
+                    ? "border-gray-200 focus:border-blue-400 focus:ring-blue-500/15"
+                    : confirmPassword === password
+                      ? "border-emerald-300 focus:border-emerald-400 focus:ring-emerald-500/15"
+                      : "border-red-300 focus:border-red-400 focus:ring-red-500/15"
+                }`}
+                type={showConfirmPassword ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Nhập lại mật khẩu"
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={showConfirmPassword ? "Ẩn xác nhận mật khẩu" : "Hiện xác nhận mật khẩu"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            {confirmPassword.length > 0 && confirmPassword !== password && (
+              <p className="mt-1.5 text-xs text-red-600">Mật khẩu xác nhận chưa khớp.</p>
+            )}
+            {confirmPassword.length > 0 && confirmPassword === password && (
+              <p className="mt-1.5 inline-flex items-center gap-1 text-xs text-emerald-600">
+                <Check className="h-3.5 w-3.5" />
+                <span>Mật khẩu đã khớp.</span>
+              </p>
+            )}
           </div>
         </div>
 

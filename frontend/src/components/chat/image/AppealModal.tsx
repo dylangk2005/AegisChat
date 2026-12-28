@@ -49,7 +49,7 @@ export function AppealModal({ open, onOpenChange, message, ticketType, onSubmitt
       <div className="space-y-4">
         <p className="text-xs text-muted-foreground">
           {ticketType === "FALSE_POSITIVE_APPEAL"
-            ? "Nếu AI nhận diện nhầm, quản trị viên sẽ xem xét và hoàn trả 100% điểm uy tín cho bạn."
+            ? "Nếu hệ thống nhận diện nhầm, đội ngũ kiểm duyệt sẽ xem xét để gỡ cảnh báo và khôi phục trạng thái tài khoản cho bạn."
             : "Báo cáo giúp đội ngũ kiểm duyệt xử lý kịp thời nội dung không phù hợp."}
         </p>
         <Input

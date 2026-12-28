@@ -48,8 +48,12 @@ export function SettingsPage({ user, onUserUpdated }: SettingsPageProps) {
             <ArrowLeft className="h-4 w-4" />
             Quay lại đoạn chat
           </Link>
-          <span className={`aegis-badge ${user.trustScore >= 50 ? "badge-safe" : "badge-warn"} mono`}>
-            Độ tin cậy: {user.trustScore}/100
+          <span
+            className={`aegis-badge ${
+              user.trustScore >= 80 && user.accountStatus === "GOOD" ? "badge-safe" : "badge-warn"
+            }`}
+          >
+            Trạng thái tài khoản: {user.trustScore >= 80 && user.accountStatus === "GOOD" ? "Tốt" : "Lưu ý"}
           </span>
         </div>
 
