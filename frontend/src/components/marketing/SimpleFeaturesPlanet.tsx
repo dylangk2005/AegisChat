@@ -28,8 +28,8 @@ const FEATURE_CELLS = [
   },
   {
     icon: ShieldCheck,
-    title: "Khiên bảo vệ thông minh",
-    desc: "Lớp bảo vệ hoạt động âm thầm phía sau, giúp hạn chế nội dung không mong muốn xuất hiện bất ngờ trên màn hình.",
+    title: "Lọc nội dung bạo lực tự động",
+    desc: "AI hoạt động âm thầm phía sau, tự động phát hiện và làm mờ hình ảnh, video có yếu tố bạo lực trước khi hiển thị.",
   },
   {
     icon: Lock,
@@ -75,19 +75,19 @@ export function SimpleFeaturesPlanet() {
 
                   <div className="animate-sl-float-0 absolute -left-32 top-12 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/90 border border-gray-700/80 px-3.5 py-2 text-xs font-medium text-gray-100 shadow-lg backdrop-blur-sm">
                     <MessageSquare className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                    <span>Nhắn tin &amp; lập nhóm tức thì</span>
+                    <span>Nhắn tin &amp; trò chuyện nhóm</span>
                   </div>
                   <div className="animate-sl-float-1 absolute -right-32 top-8 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/85 border border-gray-700/70 px-3.5 py-2 text-xs font-medium text-gray-200 shadow-lg backdrop-blur-sm">
                     <Video className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                    <span>Chia sẻ ảnh, video mượt mà</span>
+                    <span>Gửi ảnh &amp; video rõ nét</span>
                   </div>
-                  <div className="animate-sl-float-2 absolute -left-28 bottom-16 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/85 border border-gray-700/70 px-3.5 py-2 text-xs font-medium text-gray-200 shadow-lg backdrop-blur-sm">
+                  <div className="animate-sl-float-2 absolute -left-32 bottom-16 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/85 border border-gray-700/70 px-3.5 py-2 text-xs font-medium text-gray-200 shadow-lg backdrop-blur-sm">
                     <ShieldCheck className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                    <span>Khiên bảo vệ chủ động</span>
+                    <span>Tự động lọc nội dung bạo lực</span>
                   </div>
-                  <div className="animate-sl-float-3 absolute -right-36 bottom-20 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/95 border border-blue-500/40 px-3.5 py-2 text-xs font-medium text-blue-200 shadow-lg backdrop-blur-sm">
+                  <div className="animate-sl-float-3 absolute -right-40 bottom-20 z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gray-800/95 border border-blue-500/40 px-3.5 py-2 text-xs font-medium text-blue-200 shadow-lg backdrop-blur-sm">
                     <Lock className="h-3.5 w-3.5 text-blue-300 shrink-0" />
-                    <span>Không gian an toàn dưới 18 tuổi</span>
+                    <span>Bảo vệ riêng cho người dưới 18 tuổi</span>
                   </div>
                 </div>
               </div>

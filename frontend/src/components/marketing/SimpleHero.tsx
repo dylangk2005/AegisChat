@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  ShieldOff,
 } from "lucide-react";
 import type { UserProfile } from "@/types/chat";
 
@@ -352,32 +353,27 @@ export function SimpleHero({ user }: SimpleHeroProps) {
             </div>
           </div>
 
-          {/* Cửa sổ sản phẩm sáng (macOS Light) tương tác */}
+          {/* Thẻ App Glass tương tác (đồng bộ với AuthSplitLayout, không thanh trình duyệt giả) */}
           <div className="sl-hero-window mx-auto max-w-4xl">
-            <div className="rounded-2xl bg-white/95 border border-slate-200/90 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] ring-1 ring-slate-900/[0.04] overflow-hidden">
-              {/* Thanh tiêu đề cửa sổ sáng */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-4 py-2.5">
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5" aria-hidden="true">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#28C840]" />
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-0.5 border border-slate-200/80 text-[11.5px] font-medium text-slate-500">
-                    <Lock className="h-3 w-3 text-slate-400" />
-                    <span>aegischat.app</span>
-                  </div>
+            <div className="rounded-[24px] bg-white/95 backdrop-blur-xl border border-white/85 shadow-[0_28px_70px_-18px_rgba(37,99,235,0.18)] ring-1 ring-slate-900/[0.05] overflow-hidden">
+              {/* App Topbar thanh lịch */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100/90 bg-white/85 px-4 py-3 sm:px-5">
+                <div className="flex items-center gap-2">
+                  <img src="/logo.svg" alt="AegisChat" className="h-6 w-6" />
+                  <span className="text-sm font-bold tracking-tight text-slate-900">
+                    AegisChat
+                  </span>
                 </div>
 
                 {/* Bộ chuyển nhanh chế độ người xem */}
-                <div className="inline-flex items-center rounded-lg bg-slate-200/75 p-0.5 text-[11.5px] font-medium">
+                <div className="inline-flex items-center rounded-full bg-slate-100/90 p-1 text-[11.5px] font-medium">
                   <button
                     type="button"
                     onClick={() => {
                       setViewerMode("adult");
                       setRevealed(false);
                     }}
-                    className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    className={`rounded-full px-3 py-1 transition cursor-pointer ${
                       viewerMode === "adult"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
@@ -391,7 +387,7 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                       setViewerMode("child");
                       setRevealed(false);
                     }}
-                    className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    className={`rounded-full px-3 py-1 transition cursor-pointer ${
                       viewerMode === "child"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
@@ -512,12 +508,12 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                     {viewerMode === "child" ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
                         <Lock className="h-3 w-3" />
-                        Bảo vệ &lt;18 tuổi
+                        Bảo vệ nghiêm ngặt
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700">
                         <ShieldCheck className="h-3 w-3" />
-                        Khiên bảo vệ
+                        Trò chuyện an toàn
                       </span>
                     )}
                   </div>
@@ -542,10 +538,6 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                                   alt={m.imageAlt ?? ""}
                                   className="h-full w-full object-cover"
                                 />
-                                <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10px] font-medium text-white shadow-sm backdrop-blur-sm">
-                                  <ShieldCheck className="h-2.5 w-2.5" />
-                                  Đã kiểm tra
-                                </span>
                               </div>
                               {m.caption && (
                                 <p className="px-1.5 pt-1.5 pb-0.5 text-[11.5px] text-slate-700">
@@ -569,45 +561,75 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                             )}
                             <div className="max-w-[82%] rounded-2xl rounded-bl-sm border border-slate-200/80 bg-white p-1.5 shadow-sm">
                               {viewerMode === "child" ? (
-                                <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2.5 text-xs text-slate-600">
-                                  <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-                                  <span>
-                                    Nội dung cần kiểm tra đã được ẩn với tài khoản dưới 18 tuổi.
-                                  </span>
+                                <div className="flex w-72 max-w-full items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-3 text-xs text-slate-600">
+                                  <ShieldOff className="h-4 w-4 shrink-0 text-slate-500" />
+                                  <div>
+                                    <p className="font-semibold text-slate-900">
+                                      Ảnh này đã bị ẩn
+                                    </p>
+                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
+                                      Bị ẩn vì có thể chứa nội dung bạo lực.
+                                    </p>
+                                  </div>
                                 </div>
                               ) : (
-                                <div className="relative h-24 w-56 max-w-full overflow-hidden rounded-xl bg-slate-200">
+                                <div className="relative h-44 w-72 max-w-full overflow-hidden rounded-2xl bg-slate-900">
                                   <img
                                     src={m.imageSrc}
                                     alt={m.imageAlt ?? ""}
                                     className={`h-full w-full object-cover transition-all duration-300 ${
-                                      revealed ? "blur-0 scale-100" : "blur-xl scale-110"
+                                      revealed
+                                        ? "blur-0 brightness-100 scale-100"
+                                        : "blur-2xl brightness-50 scale-110 select-none pointer-events-none"
                                     }`}
                                   />
-                                  {!revealed ? (
-                                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/45 px-3 text-center">
-                                      <p className="text-[11px] font-medium text-white mb-1.5">
-                                        Nội dung cần xác nhận
-                                      </p>
-                                      <button
-                                        type="button"
-                                        onClick={() => setRevealed(true)}
-                                        className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-900 shadow-sm hover:bg-slate-50 cursor-pointer"
-                                      >
-                                        <Eye className="h-3 w-3" />
-                                        Xem ảnh
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="absolute inset-0 flex items-end justify-end p-2 bg-gradient-to-t from-slate-900/40 via-transparent to-transparent">
-                                      <button
-                                        type="button"
-                                        onClick={() => setRevealed(false)}
-                                        className="inline-flex items-center gap-1 rounded-md bg-black/55 px-2 py-1 text-[10.5px] font-medium text-white hover:bg-black/70 cursor-pointer"
-                                      >
-                                        <EyeOff className="h-3 w-3" />
-                                        Ẩn lại
-                                      </button>
+
+                                  {/* Nút Xem ảnh / Ẩn lại cố định 1 vị trí góc trên phải */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setRevealed((v) => !v)}
+                                    aria-pressed={revealed}
+                                    className="absolute top-2.5 right-2.5 z-10 inline-flex h-7 min-w-[92px] items-center justify-center gap-1 rounded-full border border-white/25 bg-slate-900/75 px-2.5 text-[11.5px] font-semibold text-white shadow-md backdrop-blur-md transition hover:bg-slate-900/90 cursor-pointer"
+                                  >
+                                    {revealed ? (
+                                      <>
+                                        <EyeOff className="h-3.5 w-3.5" />
+                                        <span>Ẩn lại</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        <span>Xem ảnh</span>
+                                      </>
+                                    )}
+                                  </button>
+
+                                  {!revealed && (
+                                    <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-slate-900/80 via-slate-900/65 to-slate-950/85 p-3 backdrop-blur-sm">
+                                      <div className="flex min-h-[28px] items-center pr-[102px]">
+                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-600/30 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 whitespace-nowrap">
+                                          <EyeOff className="h-3 w-3 shrink-0" />
+                                          <span>Ảnh bị ẩn</span>
+                                        </span>
+                                      </div>
+
+                                      <div className="flex flex-col items-center gap-2 px-2 text-center">
+                                        <span
+                                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 text-amber-200"
+                                          aria-hidden="true"
+                                        >
+                                          <EyeOff className="h-4 w-4" />
+                                        </span>
+                                        <p className="max-w-[220px] text-[11.5px] leading-relaxed text-slate-200">
+                                          Bị ẩn vì có thể chứa nội dung bạo lực.
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center">
+                                        <span className="text-[11px] font-medium text-slate-300">
+                                          Báo cáo nhầm
+                                        </span>
+                                      </div>
                                     </div>
                                   )}
                                 </div>

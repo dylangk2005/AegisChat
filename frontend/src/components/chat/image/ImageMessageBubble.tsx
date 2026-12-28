@@ -77,7 +77,7 @@ export function ImageMessageBubble({
           <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
             Ảnh này đã bị ẩn
           </div>
-          <div>{message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}</div>
+          <div>{message.friendlyReason || "Bị ẩn vì có thể chứa nội dung bạo lực."}</div>
         </div>
       </div>
     );
@@ -150,7 +150,7 @@ export function ImageMessageBubble({
               <EyeOff className="h-4 w-4" />
             </div>
             <p className="x-overlay-reason">
-              {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}
+              {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung bạo lực."}
             </p>
           </div>
 
