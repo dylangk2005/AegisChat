@@ -5,7 +5,7 @@
  * - Đảo Phải (320px, mặc định đóng < 1200px): Tự phân biệt Group Info (4 tab: Thành viên | Phương tiện | Tệp | Liên kết) vs User Info (3 tab + @username Hạn chế/Chặn) + Tùy chỉnh
  * - Cài đặt 2–3 tầng đầy đủ: Hồ sơ cá nhân (+ Đổi mật khẩu), An toàn nội dung (+ Trạng thái tài khoản 3 dòng), Quyền riêng tư (+ Hạn chế/Chặn), Thông báo & Âm thanh, Giao diện
  */
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -13,6 +13,7 @@ import {
   Ban,
   Bell,
   BellOff,
+  BookOpen,
   Camera,
   Check,
   CheckCheck,
@@ -69,6 +70,14 @@ import { VideoMessageBubble } from "@/components/chat/video/VideoMessageBubble";
 import { MediaLightbox, type LightboxMediaItem } from "@/components/chat/MediaLightbox";
 import { AppealModal } from "@/components/chat/image/AppealModal";
 import { AdminPortalOverlay } from "@/components/admin/AdminPortalOverlay";
+import {
+  OnboardingCarouselModal,
+  ONBOARDING_JUST_REGISTERED_KEY,
+  hasCompletedOnboarding,
+  markOnboardingCompleted,
+} from "@/components/chat/OnboardingCarouselModal";
+import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
+import { evaluatePasswordPolicy, PASSWORD_POLICY_ERROR } from "@/utils/passwordPolicy";
 
 interface ChatPageProps {
   user: UserProfile;
@@ -524,6 +533,49 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [newMsgOpen, setNewMsgOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+
+  useEffect(() => {
+    let justRegistered = false;
+    try {
+      if (sessionStorage.getItem(ONBOARDING_JUST_REGISTERED_KEY) === user.id) {
+        justRegistered = true;
+        sessionStorage.removeItem(ONBOARDING_JUST_REGISTERED_KEY);
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    if (justRegistered || !hasCompletedOnboarding(user.id)) {
+      setLeftPane("chats");
+      setMenuOpen(false);
+      setMobileChatOpen(false);
+      setOnboardingOpen(true);
+    }
+  }, [user.id]);
+
+  const handleCompleteOnboarding = (action?: "chat" | "friends") => {
+    markOnboardingCompleted(user.id);
+    setOnboardingOpen(false);
+    setMenuOpen(false);
+    setSettingsSub(null);
+    setSettingsTier3(null);
+    if (action === "friends") {
+      openLeftPane("friends");
+    } else {
+      setLeftPane("chats");
+    }
+  };
+
+  const handleSyncTourState = useCallback(
+    (state: { menuOpen: boolean; leftPane: LeftPaneType }) => {
+      setMenuOpen(state.menuOpen);
+      setLeftPane(state.leftPane);
+      setSettingsSub(null);
+      setSettingsTier3(null);
+      setMobileChatOpen(false);
+    },
+    []
+  );
 
   // Left Tabs & Drawers
   const [chatTab, setChatTab] = useState<"all" | "unread" | "group">("all");
@@ -568,6 +620,9 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   // Receipts (Đã gửi / Đã nhận / Đã xem) & Typing Indicator
   const [typingByRoom, setTypingByRoom] = useState<Record<string, Record<string, number>>>({});
+  const [presenceMap, setPresenceMap] = useState<Record<string, { online: boolean; lastSeenAt?: string | null }>>({});
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const trackedPresenceIdsRef = useRef<string[]>([]);
   const lastTypingSentRef = useRef<number>(0);
   const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingRoomRef = useRef<string | null>(null);
@@ -1252,6 +1307,123 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     };
   }, [selectedRoom, selectedRoomFolder]);
 
+  const isUserOnline = useCallback(
+    (targetId?: string | null): boolean => {
+      if (!targetId) return false;
+      if (targetId === user.id) return true;
+      return Boolean(presenceMap[targetId]?.online);
+    },
+    [presenceMap, user.id]
+  );
+
+  const formatPresenceText = useCallback(
+    (targetId?: string | null): string | null => {
+      if (!targetId) return null;
+      if (targetId === user.id || presenceMap[targetId]?.online) return "Đang hoạt động";
+      const lastSeen = presenceMap[targetId]?.lastSeenAt;
+      if (!lastSeen) return null;
+      const seenMs = new Date(lastSeen).getTime();
+      if (!Number.isFinite(seenMs)) return null;
+      const diffSec = Math.max(0, Math.floor((presenceNowMs - seenMs) / 1000));
+      if (diffSec < 60) return "Hoạt động vài giây trước";
+      if (diffSec < 3600) return `Hoạt động ${Math.floor(diffSec / 60)} phút trước`;
+      if (diffSec < 86400) return `Hoạt động ${Math.floor(diffSec / 3600)} giờ trước`;
+      if (diffSec < 172800) return "Hoạt động hôm qua";
+      if (diffSec < 604800) return `Hoạt động ${Math.floor(diffSec / 86400)} ngày trước`;
+      return null;
+    },
+    [presenceMap, presenceNowMs, user.id]
+  );
+
+  const hasGroupOnlinePeer = useCallback(
+    (roomObj?: ChatRoom | null): boolean => {
+      if (!roomObj) return false;
+      if (selectedRoom && roomObj.id === selectedRoom.id && roomMembersRoomId === roomObj.id && roomMembers.length > 0) {
+        return roomMembers.some((m) => m.userId !== user.id && isUserOnline(m.userId));
+      }
+      return Boolean(roomObj.memberPreviews?.some((m) => m.userId !== user.id && isUserOnline(m.userId)));
+    },
+    [selectedRoom, roomMembersRoomId, roomMembers, user.id, isUserOnline]
+  );
+
+  const trackedPresenceKey = useMemo(() => {
+    const ids = new Set<string>();
+    const collectRoom = (r: ChatRoom) => {
+      if (r.peerUserId && r.peerUserId !== user.id) ids.add(r.peerUserId);
+      r.memberPreviews?.forEach((m) => {
+        if (m.userId && m.userId !== user.id) ids.add(m.userId);
+      });
+    };
+    rooms.forEach(collectRoom);
+    requestRooms.forEach(collectRoom);
+    archivedRooms.forEach(collectRoom);
+    restrictedRooms.forEach(collectRoom);
+    friends.forEach((f) => {
+      const peerId = f.requesterId === user.id ? f.addresseeId : f.requesterId;
+      if (peerId && peerId !== user.id) ids.add(peerId);
+    });
+    roomMembers.forEach((m) => {
+      if (m.userId && m.userId !== user.id) ids.add(m.userId);
+    });
+    if (profileMember?.id && profileMember.id !== user.id) ids.add(profileMember.id);
+    return Array.from(ids).sort().join(",");
+  }, [rooms, requestRooms, archivedRooms, restrictedRooms, friends, roomMembers, profileMember?.id, user.id]);
+
+  useEffect(() => {
+    const ids = trackedPresenceKey ? trackedPresenceKey.split(",") : [];
+    trackedPresenceIdsRef.current = ids;
+    if (ids.length === 0) return;
+    let active = true;
+    void apiClient
+      .queryPresence(ids)
+      .then((res) => {
+        if (!active || !res) return;
+        setPresenceMap((prev) => ({ ...prev, ...res }));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [trackedPresenceKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let unsubPresence: (() => void) | undefined;
+    stompService.connect(() => {
+      unsubPresence = stompService.subscribe("/topic/presence", (payload) => {
+        if (payload.eventType !== "PRESENCE_UPDATED") return;
+        const uid = String(payload.userId ?? "");
+        if (!uid) return;
+        const online = Boolean(payload.online);
+        const lastSeenAt = payload.lastSeenAt ? String(payload.lastSeenAt) : undefined;
+        setPresenceMap((prev) => ({
+          ...prev,
+          [uid]: {
+            online,
+            lastSeenAt: lastSeenAt ?? prev[uid]?.lastSeenAt ?? null
+          }
+        }));
+        setPresenceNowMs(Date.now());
+      });
+      const ids = trackedPresenceIdsRef.current;
+      if (ids.length > 0) {
+        void apiClient
+          .queryPresence(ids)
+          .then((res) => {
+            if (res) setPresenceMap((prev) => ({ ...prev, ...res }));
+          })
+          .catch(() => undefined);
+      }
+    });
+    return () => {
+      unsubPresence?.();
+    };
+  }, [user.id]);
+
   useEffect(() => {
     const closeMenus = () => {
       setMenuOpen(false);
@@ -1779,7 +1951,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         handleSelectRoom(existing, "INBOX");
         return;
       }
-      const created = await apiClient.createRoom("DIRECT", targetName || "Trò chuyện 1-1", [peerId]);
+      const created = await apiClient.createRoom("DIRECT", targetName || "Cuộc trò chuyện", [peerId]);
       await refreshSidebar();
       setLeftPane("chats");
       handleSelectRoom(created, "INBOX");
@@ -2023,8 +2195,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       setPasswordNotice({ text: "Vui lòng nhập đầy đủ các trường mật khẩu.", tone: "error" });
       return;
     }
-    if (pwdNew.length < 8) {
-      setPasswordNotice({ text: "Mật khẩu mới cần ít nhất 8 ký tự.", tone: "error" });
+    if (!evaluatePasswordPolicy(pwdNew).isValid) {
+      setPasswordNotice({ text: PASSWORD_POLICY_ERROR, tone: "error" });
       return;
     }
     if (pwdNew !== pwdConfirm) {
@@ -2074,7 +2246,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     if (chatTab === "group" && r.roomType !== "GROUP") return false;
     if (chatTab === "unread" && !isRoomUnread(r)) return false;
     const q = roomSearch.trim().toLowerCase();
-    return !q || (r.name || "Trò chuyện 1-1").toLowerCase().includes(q);
+    return !q || (r.name || "Cuộc trò chuyện").toLowerCase().includes(q);
   });
 
   const matchedMessageIds = useMemo(() => {
@@ -2265,9 +2437,16 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     return map;
   }, [roomMembers]);
 
-  // Real group members from backend (fallback to message senders while loading)
+  const useLiveRoomMembers = Boolean(
+    selectedRoom &&
+      selectedRoom.roomType === "GROUP" &&
+      roomMembersRoomId === selectedRoom.id &&
+      roomMembers.length > 0
+  );
+
+  // Real group members from backend (fallback to room memberPreviews while loading so count/list never flickers)
   const roomMembersList = useMemo(() => {
-    if (selectedRoom?.roomType === "GROUP" && roomMembers.length > 0) {
+    if (selectedRoom?.roomType === "GROUP" && useLiveRoomMembers) {
       return roomMembers.map((m) => ({
         id: m.userId,
         displayName: m.userId === user.id ? `${m.displayName} (Bạn)` : m.displayName,
@@ -2276,6 +2455,20 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         avatarObjectKey: m.avatarObjectKey,
         isOwner: m.memberRole === "OWNER"
       }));
+    }
+    if (selectedRoom?.roomType === "GROUP" && selectedRoom.memberPreviews && selectedRoom.memberPreviews.length > 0) {
+      return selectedRoom.memberPreviews.map((m) => {
+        const isSelf = m.userId === user.id;
+        const info = userDirectory[m.userId];
+        return {
+          id: m.userId,
+          displayName: isSelf ? `${m.displayName} (Bạn)` : m.displayName,
+          username: isSelf ? user.username : info?.username || "member",
+          nickname: nicknameByUserId[m.userId] || null,
+          avatarObjectKey: m.avatarObjectKey ?? (isSelf ? user.avatarObjectKey : info?.avatarObjectKey),
+          isOwner: selectedRoom.createdBy === m.userId
+        };
+      });
     }
     const ids = new Set<string>([user.id]);
     messages.forEach((m) => {
@@ -2302,7 +2495,19 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         isOwner: selectedRoom?.createdBy === id
       };
     });
-  }, [messages, nicknameByUserId, roomMembers, selectedRoom?.createdBy, selectedRoom?.roomType, user.avatarObjectKey, user.displayName, user.id, user.username, userDirectory]);
+  }, [messages, nicknameByUserId, roomMembers, selectedRoom?.createdBy, selectedRoom?.memberPreviews, selectedRoom?.roomType, useLiveRoomMembers, user.avatarObjectKey, user.displayName, user.id, user.username, userDirectory]);
+
+  const groupMemberSummary = useMemo<string | null>(() => {
+    if (!selectedRoom || selectedRoom.roomType !== "GROUP") return null;
+    const total = useLiveRoomMembers
+      ? roomMembers.length
+      : (selectedRoom.memberCount ?? selectedRoom.memberPreviews?.length ?? 0);
+    if (total <= 0) return null;
+    const onlinePeers = useLiveRoomMembers
+      ? roomMembers.filter((m) => m.userId !== user.id && isUserOnline(m.userId)).length
+      : (selectedRoom.memberPreviews?.filter((m) => m.userId !== user.id && isUserOnline(m.userId)).length ?? 0);
+    return onlinePeers > 0 ? `${total} thành viên · ${onlinePeers + 1} đang hoạt động` : `${total} thành viên`;
+  }, [isUserOnline, roomMembers, selectedRoom, useLiveRoomMembers, user.id]);
 
   const addableFriends = useMemo(() => {
     const normalizeVn = (s: string) =>
@@ -2344,7 +2549,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     }
   };
 
-  const roomDisplayName = selectedRoom?.name || "Trò chuyện 1-1";
+  const roomDisplayName = selectedRoom?.name || "Cuộc trò chuyện";
   const isGroupRoom = selectedRoom?.roomType === "GROUP";
   const isCurrentUserGroupOwner = Boolean(
     isGroupRoom && roomMembersList.some((m) => m.id === user.id && m.isOwner)
@@ -2552,6 +2757,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           <div className="pane-top">
             <button
               type="button"
+              data-tour="menu-btn"
               className="icon-circle"
               title="Menu AegisChat"
               onClick={(e) => {
@@ -2562,7 +2768,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               <Menu className="h-[18px] w-[18px]" />
               {totalMenuAlerts > 0 && <span className="tg-dot" />}
             </button>
-            <div className="search-pill">
+            <div className="search-pill" data-tour="chat-search">
               <Search className="h-3.5 w-3.5 shrink-0" />
               <input
                 type="text"
@@ -2573,7 +2779,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             </div>
           </div>
 
-          <div className="tg-tabs">
+          <div className="tg-tabs" data-tour="chat-tabs">
             <button
               type="button"
               className={`tg-tab ${chatTab === "all" ? "active" : ""}`}
@@ -2666,7 +2872,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             ) : (
               visibleRooms.map((r) => {
                 const active = !newMsgOpen && selectedRoom?.id === r.id;
-                const title = r.name || "Trò chuyện 1-1";
+                const title = r.name || "Cuộc trò chuyện";
                 const unreadCount = getRoomUnreadCount(r);
                 const isUnread = !active && isRoomUnread(r);
                 const lastTime = formatSidebarTime(r.lastMessageAt || r.createdAt);
@@ -2683,7 +2889,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       onClick={() => handleSelectRoom(r, "INBOX")}
                     >
                       {r.roomType === "GROUP" ? (
-                        renderGroupAvatar(44, 8.5, true, r)
+                        renderGroupAvatar(44, 8.5, hasGroupOnlinePeer(r), r)
                       ) : (
                         <div className={`aegis-avatar ${avatarToneClass(r.peerUserId || r.name || r.id)}`} style={{ width: 44, height: 44 }}>
                           {renderAvatarContent(
@@ -2691,7 +2897,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             title,
                             r.avatarObjectKey || (r.peerUserId ? userDirectory[r.peerUserId]?.avatarObjectKey : null)
                           )}
-                          <span className="online-dot" />
+                          {isUserOnline(r.peerUserId) && <span className="online-dot" />}
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
@@ -2777,7 +2983,13 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             )}
           </div>
 
-          <button type="button" className="tg-fab" title="Tin nhắn mới" onClick={openNewMessage}>
+          <button
+            type="button"
+            data-tour="new-chat-fab"
+            className="tg-fab"
+            title="Tin nhắn mới"
+            onClick={openNewMessage}
+          >
             <Pencil className="h-[19px] w-[19px]" />
           </button>
         </div>
@@ -2916,13 +3128,18 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div className={`aegis-avatar ${avatarToneClass(peerId)}`}>
                             {renderAvatarContent(peerId, name, peerInfo?.avatarObjectKey)}
-                            <span className="online-dot" />
+                            {isUserOnline(peerId) && <span className="online-dot" />}
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold text-[13px] truncate">{name}</div>
-                            <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
-                              {peerInfo ? `@${peerInfo.username}` : "Đang hoạt động"}
-                            </div>
+                            {(() => {
+                              const sub = peerInfo ? `@${peerInfo.username}` : formatPresenceText(peerId);
+                              return sub ? (
+                                <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
+                                  {sub}
+                                </div>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
                         <button
@@ -3065,7 +3282,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="chat-row-top">
-                      <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn 1-1"}</span>
+                      <span className="font-semibold text-[13.5px] truncate">{r.name || "Tin nhắn riêng"}</span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {formatSidebarTime(r.lastMessageAt || r.createdAt) && (
                           <span className="chat-time">{formatSidebarTime(r.lastMessageAt || r.createdAt)}</span>
@@ -3171,6 +3388,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                 {!isMinor && (
                   <button
                     type="button"
+                    data-tour="settings-safety"
                     className="settings-row"
                     onClick={() => {
                       setSettingsSub("safety");
@@ -3190,7 +3408,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </button>
                 )}
 
-                <button type="button" className="settings-row" onClick={() => setSettingsSub("privacy")}>
+                <button
+                  type="button"
+                  data-tour="settings-privacy"
+                  className="settings-row"
+                  onClick={() => setSettingsSub("privacy")}
+                >
                   <span className="flex items-center gap-2.5">
                     <span className="settings-ico si-slate">
                       <Lock className="h-4 w-4" />
@@ -3210,7 +3433,12 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   <ChevronRight className="h-4 w-4" style={{ color: "var(--text-secondary)" }} />
                 </button>
 
-                <button type="button" className="settings-row" onClick={() => setSettingsSub("appearance")}>
+                <button
+                  type="button"
+                  data-tour="settings-appearance"
+                  className="settings-row"
+                  onClick={() => setSettingsSub("appearance")}
+                >
                   <span className="flex items-center gap-2.5">
                     <span className="settings-ico si-indigo">
                       <Palette className="h-4 w-4" />
@@ -3616,13 +3844,14 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   id="pwd-new"
                   className="field-input"
                   type="password"
-                  placeholder="Ít nhất 8 ký tự"
+                  placeholder="Nhập mật khẩu mới"
                   value={pwdNew}
                   onChange={(e) => {
                     setPwdNew(e.target.value);
                     if (passwordNotice) setPasswordNotice(null);
                   }}
                 />
+                <PasswordRequirements password={pwdNew} compact />
                 <label className="field-label" htmlFor="pwd-cf">
                   Xác nhận mật khẩu mới
                 </label>
@@ -3637,6 +3866,15 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     if (passwordNotice) setPasswordNotice(null);
                   }}
                 />
+                {pwdConfirm.length > 0 && pwdConfirm !== pwdNew && (
+                  <p className="mt-1 mb-2 text-[11px] text-red-600">Mật khẩu xác nhận chưa khớp.</p>
+                )}
+                {pwdConfirm.length > 0 && pwdConfirm === pwdNew && (
+                  <p className="mt-1 mb-2 inline-flex items-center gap-1 text-[11px] text-emerald-600">
+                    <Check className="h-3 w-3" />
+                    <span>Mật khẩu đã khớp.</span>
+                  </p>
+                )}
                 {renderNoticeBanner(passwordNotice, "inline-notice", () => setPasswordNotice(null))}
                 <button
                   type="button"
@@ -3813,7 +4051,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
       </aside>
 
       {/* ==================== KHUNG CHAT GIỮA (Floating Pill Header & Composer trên Wallpaper) ==================== */}
-      <main className="center-stage">
+      <main className="center-stage" data-tour="center-stage">
         <div className="center-column">
           {!newMsgOpen && selectedRoom && (
             <header className="floating-header">
@@ -3830,7 +4068,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
               </button>
               <div className="header-clickable" onClick={() => setRightOpen((v) => !v)}>
                 {isGroupRoom ? (
-                  renderGroupAvatar(38, 7.5, true)
+                  renderGroupAvatar(38, 7.5, hasGroupOnlinePeer(selectedRoom))
                 ) : (
                   <div className={`aegis-avatar ${avatarToneClass(selectedRoom?.peerUserId || roomDisplayName || selectedRoom?.id)}`} style={{ width: 38, height: 38 }}>
                     {renderAvatarContent(
@@ -3839,14 +4077,25 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       selectedRoom?.avatarObjectKey ||
                         (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
                     )}
-                    <span className="online-dot" />
+                    {isUserOnline(selectedRoom?.peerUserId) && <span className="online-dot" />}
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="font-bold text-[14.5px] truncate">{roomDisplayName}</div>
-                  <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
-                    {isRequestRoom ? "Tin nhắn đang chờ" : isDirectStrangerRoom ? "Chưa kết bạn" : "Đang hoạt động"}
-                  </div>
+                  {(() => {
+                    const headerSub = isRequestRoom
+                      ? "Tin nhắn đang chờ"
+                      : isDirectStrangerRoom
+                        ? "Chưa kết bạn"
+                        : isGroupRoom
+                          ? groupMemberSummary
+                          : formatPresenceText(selectedRoom?.peerUserId);
+                    return headerSub ? (
+                      <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                        {headerSub}
+                      </div>
+                    ) : null;
+                  })()}
                 </div>
               </div>
               <button
@@ -3988,7 +4237,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     let badgeLabel: string | null = null;
                     if (blocksStrangers) badgeLabel = "Không nhận tin người lạ";
                     else if (disabledForGroup && isStranger) badgeLabel = "Cần kết bạn để tạo nhóm";
-                    else if (disabledForGroup && !isStranger) badgeLabel = "Người lạ chỉ nhắn 1-1";
+                    else if (disabledForGroup && !isStranger) badgeLabel = "Chỉ hỗ trợ nhắn riêng";
                     else if (isStranger) badgeLabel = "Người lạ";
 
                     return (
@@ -4775,14 +5024,19 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   selectedRoom?.avatarObjectKey ||
                     (selectedRoom?.peerUserId ? userDirectory[selectedRoom.peerUserId]?.avatarObjectKey : null)
                 )}
-                <span className="online-dot" />
+                {isUserOnline(selectedRoom?.peerUserId) && <span className="online-dot" />}
               </div>
             )}
             <div>
               <div className="font-bold text-base">{roomDisplayName}</div>
-              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                {isGroupRoom ? `${roomMembersList.length} thành viên` : "Đang hoạt động"}
-              </div>
+              {(() => {
+                const rightSub = isGroupRoom ? groupMemberSummary : formatPresenceText(selectedRoom?.peerUserId);
+                return rightSub ? (
+                  <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    {rightSub}
+                  </div>
+                ) : null;
+              })()}
               {!isGroupRoom && selectedRoom && (
                 <div className="right-profile-hint mt-1">Xem hồ sơ</div>
               )}
@@ -4908,7 +5162,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                         >
                           <div className={`aegis-avatar ${avatarToneClass(mb.id)}`} style={{ width: 36, height: 36, fontSize: 12 }}>
                             {renderAvatarContent(mb.id, mb.displayName, memberAvatarKey)}
-                            <span className="online-dot" />
+                            {isUserOnline(mb.id) && <span className="online-dot" />}
                           </div>
                           <div className="min-w-0">
                             <div className="member-name-label font-semibold text-[13px] truncate">
@@ -5320,10 +5574,18 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                       profileMember.displayName,
                       profileMember.avatarObjectKey
                     )}
-                    <span className="online-dot" />
+                    {isUserOnline(profileMember.id) && <span className="online-dot" />}
                   </div>
                   <div className="text-center">
                     <div className="font-bold text-base">{profileMember.displayName}</div>
+                    {profileMember.id !== user.id && (() => {
+                      const presenceLabel = formatPresenceText(profileMember.id);
+                      return presenceLabel ? (
+                        <div className="text-[11.5px] mt-0.5" style={{ color: isUserOnline(profileMember.id) ? "var(--safe)" : "var(--text-secondary)" }}>
+                          {presenceLabel}
+                        </div>
+                      ) : null;
+                    })()}
                     <div className="inline-flex items-center gap-1 mt-0.5">
                       <span className="text-xs mono" style={{ color: "var(--text-secondary)" }}>
                         @{profileMember.username}
@@ -5680,14 +5942,24 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           </div>
         </div>
 
-        <button type="button" className="popover-item" onClick={() => openLeftPane("friends")}>
+        <button
+          type="button"
+          data-tour="menu-friends"
+          className="popover-item"
+          onClick={() => openLeftPane("friends")}
+        >
           <span className="popover-left">
             <Users className="h-4 w-4" />
             <span>Bạn bè &amp; Lời mời</span>
           </span>
           {incomingReqs.length > 0 && <span className="pill-count">{incomingReqs.length}</span>}
         </button>
-        <button type="button" className="popover-item" onClick={() => void openFolder("REQUEST")}>
+        <button
+          type="button"
+          data-tour="menu-requests"
+          className="popover-item"
+          onClick={() => void openFolder("REQUEST")}
+        >
           <span className="popover-left">
             <MessageSquare className="h-4 w-4" />
             <span>Tin nhắn đang chờ</span>
@@ -5702,10 +5974,30 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           {archivedRooms.length > 0 && <span className="pill-count muted">{archivedRooms.length}</span>}
         </button>
         <div className="popover-divider" />
-        <button type="button" className="popover-item" onClick={() => openLeftPane("settings")}>
+        <button
+          type="button"
+          data-tour="menu-settings"
+          className="popover-item"
+          onClick={() => openLeftPane("settings")}
+        >
           <span className="popover-left">
             <Shield className="h-4 w-4" />
             <span>Cài đặt</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="popover-item"
+          onClick={() => {
+            setMenuOpen(false);
+            setLeftPane("chats");
+            setMobileChatOpen(false);
+            setOnboardingOpen(true);
+          }}
+        >
+          <span className="popover-left">
+            <BookOpen className="h-4 w-4" />
+            <span>Hướng dẫn sử dụng</span>
           </span>
         </button>
         {isAdminRole && (
@@ -5747,6 +6039,16 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
         user={user}
         initialTab="review"
         onClose={() => setPortalOpen(false)}
+      />
+
+      <OnboardingCarouselModal
+        open={onboardingOpen}
+        user={user}
+        darkMode={darkMode}
+        menuOpen={menuOpen}
+        leftPane={leftPane}
+        onSyncTourState={handleSyncTourState}
+        onComplete={handleCompleteOnboarding}
       />
 
       <AppealModal
