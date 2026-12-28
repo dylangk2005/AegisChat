@@ -2,6 +2,8 @@ package com.aegischat.auth;
 
 import com.aegischat.common.exception.ApiException;
 import com.aegischat.common.exception.ErrorCode;
+import jakarta.mail.MessagingException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -12,7 +14,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
@@ -105,27 +106,15 @@ public class EmailVerificationService {
         redisTemplate.delete(attemptsKey);
         redisTemplate.opsForValue().set(cooldownKey, "1", Duration.ofSeconds(resendCooldownSeconds));
 
-        // [Bước 4] Gửi email qua Gmail SMTP; nếu lỗi thì dọn key Redis để người dùng thử lại ngay
-        String safeName = (displayName == null || displayName.isBlank()) ? "bạn" : displayName.trim();
+        // [Bước 4] Gửi email qua Gmail SMTP, nếu lỗi thì dọn key Redis để người dùng thử lại ngay
         long ttlMinutes = Math.max(1, otpTtlSeconds / 60);
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(mailFrom);
-        message.setTo(email);
-        message.setSubject("[AegisChat] Mã xác thực email của bạn");
-        message.setText(
-                "Xin chào " + safeName + ",\n\n"
-                        + "Mã xác thực email (OTP) cho tài khoản AegisChat của bạn là: " + otp + "\n\n"
-                        + "Mã này có hiệu lực trong " + ttlMinutes + " phút. "
-                        + "Vui lòng không chia sẻ mã này cho bất kỳ ai.\n"
-                        + "Nếu bạn không thực hiện đăng ký tài khoản, hãy bỏ qua email này.\n\n"
-                        + "Trân trọng,\nĐội ngũ AegisChat"
-        );
+        AuthEmailTemplateBuilder.RenderedEmail renderedEmail =
+                AuthEmailTemplateBuilder.buildRegistrationVerification(displayName, otp, ttlMinutes);
 
         try {
-            mailSender.send(message);
+            AuthEmailTemplateBuilder.sendHtmlEmail(mailSender, mailFrom, email, renderedEmail);
             log.info("Sent email verification OTP to {}", email);
-        } catch (MailException ex) {
+        } catch (MailException | MessagingException | UnsupportedEncodingException ex) {
             clearOtpKeys(email);
             log.error("Failed to send email verification OTP to {}: {}", email, ex.getMessage());
             throw new ApiException(

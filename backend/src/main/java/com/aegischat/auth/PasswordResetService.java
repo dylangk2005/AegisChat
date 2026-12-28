@@ -2,6 +2,8 @@ package com.aegischat.auth;
 
 import com.aegischat.common.exception.ApiException;
 import com.aegischat.common.exception.ErrorCode;
+import jakarta.mail.MessagingException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -13,7 +15,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
@@ -101,27 +102,14 @@ public class PasswordResetService {
         redisTemplate.delete(KEY_ATTEMPTS_PREFIX + email);
         redisTemplate.opsForValue().set(cooldownKey, "1", Duration.ofSeconds(resendCooldownSeconds));
 
-        String safeName = (displayName == null || displayName.isBlank()) ? "bạn" : displayName.trim();
         long ttlMinutes = Math.max(1, otpTtlSeconds / 60);
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(mailFrom);
-        message.setTo(email);
-        message.setSubject("[AegisChat] Mã đặt lại mật khẩu của bạn");
-        message.setText(
-                "Xin chào " + safeName + ",\n\n"
-                        + "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản AegisChat của bạn.\n"
-                        + "Mã xác nhận (OTP) của bạn là: " + otp + "\n\n"
-                        + "Mã có hiệu lực trong " + ttlMinutes + " phút. "
-                        + "Vui lòng không chia sẻ mã này cho bất kỳ ai.\n"
-                        + "Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.\n\n"
-                        + "Trân trọng,\nĐội ngũ AegisChat"
-        );
+        AuthEmailTemplateBuilder.RenderedEmail renderedEmail =
+                AuthEmailTemplateBuilder.buildPasswordReset(displayName, otp, ttlMinutes);
 
         try {
-            mailSender.send(message);
+            AuthEmailTemplateBuilder.sendHtmlEmail(mailSender, mailFrom, email, renderedEmail);
             log.info("Sent password reset OTP to {}", email);
-        } catch (MailException ex) {
+        } catch (MailException | MessagingException | UnsupportedEncodingException ex) {
             clearOtpKeys(email);
             log.error("Failed to send password reset OTP to {}: {}", email, ex.getMessage());
         }
