@@ -16,5 +16,7 @@ public interface RoomMemberRepository extends JpaRepository<RoomMemberEntity, UU
 
     Optional<RoomMemberEntity> findByRoomIdAndUserId(UUID roomId, UUID userId);
 
+    List<RoomMemberEntity> findByUserId(UUID userId);
+
     List<RoomMemberEntity> findByUserIdAndFolderStatus(UUID userId, FolderStatus folderStatus);
 }

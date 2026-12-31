@@ -21,6 +21,7 @@ import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.RoomMapper;
 import com.aegischat.friend.FriendshipRepository;
 import com.aegischat.sync.MediaAccessFilterService;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -67,6 +68,40 @@ public class RoomService {
     public List<ChatRoomDto> listRoomDtos(UUID viewerId, FolderStatus folder) {
         List<ChatRoomEntity> rooms = listRooms(viewerId, folder);
         return toRoomDtosForViewer(rooms, viewerId, true);
+    }
+
+    /** Tìm kiếm phòng chat mà người dùng là thành viên (bao gồm cả nhóm/đoạn chat đã ẩn sau khi xóa). */
+    @Transactional(readOnly = true)
+    public List<ChatRoomDto> searchRoomsForUser(UUID viewerId, String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return List.of();
+        }
+        String needle = normalizeSearchText(rawQuery);
+        if (needle.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> roomIds = roomMemberRepository.findByUserId(viewerId).stream()
+                .filter(m -> m.getFolderStatus() == FolderStatus.INBOX || m.getFolderStatus() == FolderStatus.ARCHIVED)
+                .map(RoomMemberEntity::getRoomId)
+                .toList();
+        if (roomIds.isEmpty()) {
+            return List.of();
+        }
+        List<ChatRoomEntity> rooms = chatRoomRepository.findAllById(roomIds);
+        return toRoomDtosForViewer(rooms, viewerId, false).stream()
+                .filter(dto -> normalizeSearchText(dto.name()).contains(needle))
+                .toList();
+    }
+
+    private static String normalizeSearchText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String decomposed = Normalizer.normalize(text.trim(), Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'd')
+                .toLowerCase(Locale.ROOT);
     }
 
     /** Chuyển đổi 1 phòng sang DTO theo ngữ cảnh người xem (phòng 1-1 chỉ hiển thị tên đối phương). */
@@ -851,6 +886,20 @@ public class RoomService {
         member.setMarkedUnread(false);
         member.setPinnedAt(null);
         roomMemberRepository.save(member);
+    }
+
+    /** Mở lại đoạn chat/nhóm đã ẩn sau khi xóa (giữ nguyên mốc clearedAt để không hiện lại tin nhắn cũ). */
+    @Transactional
+    public ChatRoomDto reopenRoomForUser(UUID roomId, UUID userId) {
+        RoomMemberEntity member = assertRoomMember(roomId, userId);
+        ChatRoomEntity room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_NOT_FOUND));
+        member.setHiddenAt(null);
+        if (member.getFolderStatus() == FolderStatus.ARCHIVED) {
+            member.setFolderStatus(FolderStatus.INBOX);
+        }
+        roomMemberRepository.save(member);
+        return toRoomDtoForViewer(room, userId);
     }
 
     private static List<String> extractLinks(String text) {

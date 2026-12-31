@@ -272,6 +272,7 @@ export const apiClient = {
 
   // Rooms & Media
   listRooms: (folder: FolderStatus = "INBOX") => request<ChatRoom[]>(`/api/v1/rooms?folder=${folder}`),
+  searchRooms: (q: string) => request<ChatRoom[]>(`/api/v1/rooms/search?q=${encodeURIComponent(q)}`),
   listMutualGroups: (targetUserId: string) => request<ChatRoom[]>(`/api/v1/rooms/mutual/${targetUserId}`),
   createRoom: (roomType: "DIRECT" | "GROUP", name: string | null, memberIds: string[]) =>
     request<ChatRoom>("/api/v1/rooms", {
@@ -302,6 +303,10 @@ export const apiClient = {
     }),
   clearRoomHistory: (roomId: string) =>
     request<void>(`/api/v1/rooms/${roomId}/clear`, {
+      method: "POST"
+    }),
+  reopenRoom: (roomId: string) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}/reopen`, {
       method: "POST"
     }),
   listRoomMembers: (roomId: string) =>

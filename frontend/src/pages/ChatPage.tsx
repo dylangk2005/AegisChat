@@ -580,6 +580,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   // Left Tabs & Drawers
   const [chatTab, setChatTab] = useState<"all" | "unread" | "group">("all");
   const [roomSearch, setRoomSearch] = useState("");
+  const [searchedRooms, setSearchedRooms] = useState<ChatRoom[]>([]);
   const [unreadRoomIds, setUnreadRoomIds] = useState<Set<string>>(new Set());
   const [friendTab, setFriendTab] = useState<0 | 1 | 2>(0);
   const [friendFilter, setFriendFilter] = useState("");
@@ -2242,12 +2243,69 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
     [rooms, unreadRoomIds]
   );
 
-  const visibleRooms = rooms.filter((r) => {
-    if (chatTab === "group" && r.roomType !== "GROUP") return false;
-    if (chatTab === "unread" && !isRoomUnread(r)) return false;
-    const q = roomSearch.trim().toLowerCase();
-    return !q || (r.name || "Cuộc trò chuyện").toLowerCase().includes(q);
-  });
+  useEffect(() => {
+    const q = roomSearch.trim();
+    if (!q) {
+      setSearchedRooms([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void apiClient
+        .searchRooms(q)
+        .then((res) => {
+          if (!cancelled) setSearchedRooms(res);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchedRooms([]);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [roomSearch]);
+
+  const hiddenSearchIds = useMemo(() => {
+    const existingIds = new Set(rooms.map((r) => r.id));
+    return new Set(searchedRooms.filter((sr) => !existingIds.has(sr.id)).map((sr) => sr.id));
+  }, [searchedRooms, rooms]);
+
+  const handleOpenSidebarRoom = async (r: ChatRoom) => {
+    if (hiddenSearchIds.has(r.id)) {
+      try {
+        const reopened = await apiClient.reopenRoom(r.id);
+        setRooms((prev) => [reopened, ...prev.filter((item) => item.id !== reopened.id)]);
+        setRoomSearch("");
+        setSearchedRooms([]);
+        handleSelectRoom(reopened, "INBOX");
+        return;
+      } catch {
+        // Fallback: still open room view if reopen fails transiently
+      }
+    }
+    handleSelectRoom(r, "INBOX");
+  };
+
+  const visibleRooms = useMemo(() => {
+    const q = roomSearch.trim();
+    const localFiltered = rooms.filter((r) => {
+      if (chatTab === "group" && r.roomType !== "GROUP") return false;
+      if (chatTab === "unread" && !isRoomUnread(r)) return false;
+      if (!q) return true;
+      return findDiacriticInsensitiveRanges(r.name || "Cuộc trò chuyện", q).length > 0;
+    });
+    if (!q || chatTab === "unread") {
+      return localFiltered;
+    }
+    const existingIds = new Set(rooms.map((r) => r.id));
+    const extras = searchedRooms.filter((sr) => {
+      if (existingIds.has(sr.id)) return false;
+      if (chatTab === "group" && sr.roomType !== "GROUP") return false;
+      return true;
+    });
+    return extras.length > 0 ? [...localFiltered, ...extras] : localFiltered;
+  }, [rooms, searchedRooms, roomSearch, chatTab, unreadRoomIds]);
 
   const matchedMessageIds = useMemo(() => {
     if (!inChatSearchOpen || !inChatSearchQuery.trim()) return [] as string[];
@@ -2886,7 +2944,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     <button
                       type="button"
                       className={`chat-item ${active ? "active" : ""} ${isUnread ? "unread" : ""} ${r.isMuted ? "muted-room" : ""}`}
-                      onClick={() => handleSelectRoom(r, "INBOX")}
+                      onClick={() => void handleOpenSidebarRoom(r)}
                     >
                       {r.roomType === "GROUP" ? (
                         renderGroupAvatar(44, 8.5, hasGroupOnlinePeer(r), r)
@@ -2927,6 +2985,8 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                             <div className="chat-row-bottom">
                               {isTyping ? (
                                 <div className="chat-sub typing flex-1 min-w-0">{typingLabel}</div>
+                              ) : hiddenSearchIds.has(r.id) && !r.lastMessagePreview ? (
+                                <div className="chat-sub flex-1 min-w-0">Bấm để mở lại cuộc trò chuyện</div>
                               ) : (
                                 <div className="chat-sub flex-1 min-w-0">{formatRoomSubtitle(r)}</div>
                               )}

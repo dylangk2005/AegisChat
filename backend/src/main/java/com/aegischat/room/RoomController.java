@@ -63,6 +63,15 @@ public class RoomController {
         return ResponseEntity.ok(roomService.listRoomDtos(claims.userId(), folder));
     }
 
+    /** Tìm kiếm phòng chat của người dùng (bao gồm cả nhóm/đoạn chat đã ẩn sau khi xóa). */
+    @GetMapping("/search")
+    public ResponseEntity<List<ChatRoomDto>> searchRooms(
+            @AuthenticationPrincipal JwtClaims claims,
+            @RequestParam(defaultValue = "") String q
+    ) {
+        return ResponseEntity.ok(roomService.searchRoomsForUser(claims.userId(), q));
+    }
+
     /** Liệt kê các nhóm chung giữa người dùng hiện tại và một người dùng khác. */
     @GetMapping("/mutual/{targetUserId}")
     public ResponseEntity<List<ChatRoomDto>> listMutualGroups(
@@ -236,6 +245,15 @@ public class RoomController {
     ) {
         roomService.clearRoomForUser(roomId, claims.userId());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Mở lại đoạn chat/nhóm đã ẩn khỏi cột trái (giữ nguyên mốc xóa lịch sử cũ). */
+    @PostMapping("/{roomId}/reopen")
+    public ResponseEntity<ChatRoomDto> reopenRoom(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID roomId
+    ) {
+        return ResponseEntity.ok(roomService.reopenRoomForUser(roomId, claims.userId()));
     }
 
     /** Cập nhật thư mục cá nhân, tắt thông báo hoặc ghim lên đầu cho thành viên trong phòng. */
