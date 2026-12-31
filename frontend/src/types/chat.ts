@@ -1,7 +1,7 @@
 export type AccountType = "ADULT" | "MINOR";
 export type Role = "USER" | "ADMIN" | "SUPER_ADMIN";
 export type PersonalShield = "ON" | "OFF" | "LOCKED_STRICT";
-export type AccountStatus = "GOOD" | "MONITORED" | "MEDIA_RESTRICTED" | "TEMP_BANNED" | "BANNED";
+export type AccountStatus = "GOOD" | "WARNED" | "MONITORED" | "MEDIA_RESTRICTED" | "TEMP_BANNED" | "BANNED";
 export type RoomType = "DIRECT" | "GROUP";
 export type FolderStatus = "INBOX" | "REQUEST" | "ARCHIVED" | "RESTRICTED";
 

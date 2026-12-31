@@ -38,7 +38,7 @@ import {
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiClient } from "@/services/apiClient";
 import type { AccountStatus, ChatRoom, Role, UserProfile, UserSearchItem } from "@/types/chat";
-import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
+import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
 import type { ChatMessageView, VideoAnalysisMetadata } from "@/types/moderation";
 import { VideoTimelinePanel } from "@/components/chat/video/VideoTimelinePanel";
 
@@ -320,11 +320,33 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     setAuditLogs(logs);
   };
 
+  const syncMetaFromAdminUsers = (items: AdminUserItem[]) => {
+    setUserMetaMap((prev) => {
+      const next = { ...prev };
+      for (const u of items) {
+        next[u.id] = {
+          role: u.role,
+          trustScore: u.trustScore,
+          accountStatus: u.accountStatus,
+          banReason: u.banReason || undefined,
+          banLabel:
+            u.accountStatus === "BANNED"
+              ? "Vĩnh viễn"
+              : u.accountStatus === "TEMP_BANNED"
+                ? "Tạm khóa"
+                : undefined
+        };
+      }
+      return next;
+    });
+  };
+
   const loadUsersAndRooms = async () => {
     const [usersRes, roomsRes] = await Promise.all([
-      apiClient.searchUsers("").catch(() => [] as UserSearchItem[]),
+      apiClient.listAdminUsers("").catch(() => [] as AdminUserItem[]),
       apiClient.listRooms("INBOX").catch(() => [] as ChatRoom[])
     ]);
+    syncMetaFromAdminUsers(usersRes);
     const selfEntry: UserSearchItem = {
       id: user.id,
       username: user.username,
@@ -395,6 +417,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
         setSelectedTicket(updated);
       }
       void loadSuperAdminData().catch(() => undefined);
+      void loadUsersAndRooms().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Xử lý phiếu thất bại.");
     }
@@ -402,7 +425,8 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
   const handleSearchUsers = async (e: FormEvent) => {
     e.preventDefault();
-    const res = await apiClient.searchUsers(userSearch.trim());
+    const res = await apiClient.listAdminUsers(userSearch.trim());
+    syncMetaFromAdminUsers(res);
     setFoundUsers(res);
     setUserPage(1);
   };
@@ -439,7 +463,14 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
         [drawerUser.id]: {
           ...getUserMeta(drawerUser),
           trustScore: res.trustScore,
-          accountStatus: res.trustScore >= 80 ? "GOOD" : res.trustScore < 20 ? "MEDIA_RESTRICTED" : "MONITORED"
+          accountStatus:
+            res.trustScore >= 80
+              ? "GOOD"
+              : res.trustScore >= 50
+                ? "WARNED"
+                : res.trustScore >= 20
+                  ? "MONITORED"
+                  : "MEDIA_RESTRICTED"
         }
       }));
       notify(`Đã cập nhật độ tin cậy @${drawerUser.username} -> ${res.trustScore}/100`);
@@ -683,6 +714,9 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     }
     if (meta.accountStatus === "MONITORED") {
       return { label: "Đang giám sát", cls: "badge-warn", color: "var(--warn)" };
+    }
+    if (meta.accountStatus === "WARNED") {
+      return { label: "Cảnh báo", cls: "badge-warn", color: "var(--warn)" };
     }
     return { label: "Hoạt động", cls: "badge-safe", color: "var(--safe)" };
   };

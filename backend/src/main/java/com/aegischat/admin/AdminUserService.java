@@ -3,12 +3,17 @@ package com.aegischat.admin;
 import com.aegischat.auth.UserRepository;
 import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.enums.AccountStatus;
+import com.aegischat.common.enums.AccountType;
 import com.aegischat.common.enums.Role;
 import com.aegischat.common.exception.ApiException;
 import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.trust.TrustScoreService;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +34,59 @@ public class AdminUserService {
     private final UserRepository userRepository;
     private final TrustScoreService trustScoreService;
     private final AuditLogService auditLogService;
+
+    public record AdminUserSummary(
+            UUID id,
+            String username,
+            String displayName,
+            String email,
+            AccountType accountType,
+            Role role,
+            int trustScore,
+            AccountStatus accountStatus,
+            String avatarObjectKey,
+            Instant bannedUntil,
+            String banReason
+    ) {}
+
+    /** Liệt kê danh sách người dùng kèm điểm uy tín và trạng thái tài khoản thật cho Admin. */
+    @Transactional(readOnly = true)
+    public List<AdminUserSummary> listUsers(String rawQuery) {
+        String needle = normalizeSearchText(rawQuery);
+        return userRepository.findAll().stream()
+                .filter(u -> needle.isEmpty()
+                        || normalizeSearchText(u.getDisplayName()).contains(needle)
+                        || normalizeSearchText(u.getUsername()).contains(needle)
+                        || normalizeSearchText(u.getEmail()).contains(needle))
+                .sorted(Comparator.comparing(
+                        u -> u.getDisplayName() != null ? u.getDisplayName().toLowerCase(Locale.ROOT) : ""
+                ))
+                .map(u -> new AdminUserSummary(
+                        u.getId(),
+                        u.getUsername(),
+                        u.getDisplayName(),
+                        u.getEmail(),
+                        u.getAccountType(),
+                        u.getRole(),
+                        u.getTrustScore(),
+                        u.getAccountStatus(),
+                        u.getAvatarObjectKey(),
+                        u.getBannedUntil(),
+                        u.getBanReason()
+                ))
+                .toList();
+    }
+
+    private static String normalizeSearchText(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String decomposed = Normalizer.normalize(text.trim(), Normalizer.Form.NFD);
+        return decomposed.replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'd')
+                .toLowerCase(Locale.ROOT);
+    }
 
     /**
      * Điều chỉnh thủ công {@code trustScore} của người dùng và tùy chọn gỡ hạn chế media.

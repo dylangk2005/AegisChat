@@ -1,3 +1,5 @@
+import type { AccountStatus, Role, UserSearchItem } from "@/types/chat";
+
 export type TicketType =
   | "FALSE_POSITIVE_APPEAL"
   | "FALSE_NEGATIVE_REPORT"
@@ -57,4 +59,13 @@ export interface AuditLogItem {
   targetResource?: string | null;
   detailsPayload?: Record<string, unknown> | null;
   createdAt: string;
+}
+
+export interface AdminUserItem extends UserSearchItem {
+  email?: string;
+  role: Role;
+  trustScore: number;
+  accountStatus: AccountStatus;
+  bannedUntil?: string | null;
+  banReason?: string | null;
 }

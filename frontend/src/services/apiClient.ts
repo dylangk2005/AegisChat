@@ -4,7 +4,7 @@
  */
 import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, PresenceStatus, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
-import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
+import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
 
 const LEGACY_ACCESS_TOKEN_KEY = "aegis_access_token";
 const LEGACY_REFRESH_TOKEN_KEY = "aegis_refresh_token";
@@ -395,6 +395,8 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  listAdminUsers: (q = "") =>
+    request<AdminUserItem[]>(`/api/v1/admin/users?q=${encodeURIComponent(q)}`),
   adjustUserTrust: (userId: string, newTrustScore: number, liftMediaRestriction: boolean, reason: string) =>
     request<{ userId: string; trustScore: number }>(`/api/v1/admin/users/${userId}/trust-score`, {
       method: "PATCH",

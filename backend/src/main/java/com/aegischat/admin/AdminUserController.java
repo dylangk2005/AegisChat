@@ -1,6 +1,7 @@
 package com.aegischat.admin;
 
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,14 @@ public class AdminUserController {
     public record BanUserRequest(Integer durationHours, String reason) {}
 
     public record UnbanUserRequest(String reason) {}
+
+    /** Liệt kê người dùng kèm điểm uy tín và trạng thái thật cho trang Quản trị. */
+    @GetMapping
+    public ResponseEntity<List<AdminUserService.AdminUserSummary>> listUsers(
+            @RequestParam(defaultValue = "") String q
+    ) {
+        return ResponseEntity.ok(adminUserService.listUsers(q));
+    }
 
     /** Cập nhật thủ công điểm uy tín của người dùng. */
     @PatchMapping("/{id}/trust-score")
