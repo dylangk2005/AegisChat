@@ -114,6 +114,7 @@ class RetrainRequest(BaseModel):
 
     targetVersionTag: str
     samples: list[RetrainSampleInput]
+    baselineF1: float | None = None
 
 
 class RetrainMetrics(BaseModel):

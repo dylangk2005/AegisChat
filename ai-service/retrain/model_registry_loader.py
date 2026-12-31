@@ -85,8 +85,12 @@ class ModelRegistryLoader:
 
     def _resolve_or_download(self, object_key: str, dest_path: Path) -> Path:
         candidate = Path(object_key)
-        if candidate.exists():
+        if candidate.exists() and candidate.stat().st_size > 0:
             return candidate
+        # Match existing local artifact by basename (e.g. active-learning/models/model_v1.0.onnx -> models/model_v1.0.onnx)
+        local_by_name = dest_path.parent / Path(object_key).name
+        if local_by_name.exists() and local_by_name.stat().st_size > 0:
+            return local_by_name
         if self.minio_client is not None:
             try:
                 data = self.minio_client.download_bytes(
@@ -97,6 +101,8 @@ class ModelRegistryLoader:
                 return dest_path
             except Exception as exc:
                 logger.warning("Could not download %s from MinIO (keeping local reference): %s", object_key, exc)
+        if dest_path.exists() and dest_path.stat().st_size > 0:
+            return dest_path
         return dest_path
 
     def _try_load_pth_into_gradcam(self, pth_path: Path) -> bool:

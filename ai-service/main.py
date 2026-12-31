@@ -56,7 +56,11 @@ class AIServiceContainer:
             gradcam_engine=self.gradcam_engine,
         )
         self.registry_loader.load_initial_pth()
-        self.retrainer = HeadRetrainer(registry_loader=self.registry_loader, settings=settings)
+        self.retrainer = HeadRetrainer(
+            registry_loader=self.registry_loader,
+            settings=settings,
+            minio_client=self.minio_client,
+        )
         self.image_plugin = ImageModerationPlugin(
             classifier=self.classifier,
             redis_cache=self.redis_cache,

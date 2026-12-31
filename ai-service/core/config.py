@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     ai_inference_mode: Literal["mock", "onnx"] = "mock"
     ai_model_path: str = "./models/model_v1.0.onnx"
     ai_pth_model_path: str = "./models/model_v1.0.pth"
+    ai_dataset_manifest_path: str = r"D:\aegis-train\manifest.csv"
     active_model_version: str = "v1.0.0"
 
     # Video limits & scratch storage
@@ -71,6 +72,11 @@ class Settings(BaseSettings):
     @property
     def resolved_pth_path(self) -> Path:
         p = Path(self.ai_pth_model_path)
+        return p if p.is_absolute() else (_AI_SERVICE_DIR / p).resolve()
+
+    @property
+    def resolved_manifest_path(self) -> Path:
+        p = Path(self.ai_dataset_manifest_path)
         return p if p.is_absolute() else (_AI_SERVICE_DIR / p).resolve()
 
     @property
