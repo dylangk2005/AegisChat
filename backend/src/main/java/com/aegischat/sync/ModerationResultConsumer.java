@@ -8,7 +8,6 @@ import com.aegischat.common.dto.ModerationResultDto;
 import com.aegischat.common.entity.ModerationTicketEntity;
 import com.aegischat.common.entity.RoomMemberEntity;
 import com.aegischat.common.entity.UserEntity;
-import com.aegischat.common.enums.AccountType;
 import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.TicketStatus;
 import com.aegischat.common.enums.TicketType;
@@ -32,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Luồng xử lý:
  * MongoDB ({@code chat_messages}) -> trừ điểm TrustScore nếu BLOCKED -> tạo {@code moderation_tickets}
- * (khi PREMOD_HOLD / bất định / MINOR_BLURRED) -> phát STOMP đã lọc quyền cho từng thành viên.
+ * (chỉ khi {@code PREMOD_HOLD}) -> phát STOMP đã lọc quyền cho từng thành viên.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -112,24 +111,15 @@ public class ModerationResultConsumer {
             );
         }
 
-        // [Bước 4] Sinh ticket kiểm duyệt tự động khi PREMOD_HOLD, AI bất định, hoặc BLURRED trong phòng có MINOR
+        // [Bước 4] Chỉ sinh ticket tự động khi PREMOD_HOLD (tiền kiểm tài khoản đang bị giám sát)
         if (newStatus == ModerationStatus.PREMOD_HOLD) {
             createTicketIfAbsent(doc, roomId, senderId, TicketType.PREMOD_HOLD, result);
-        } else if (result.isUncertain()) {
-            createTicketIfAbsent(doc, roomId, senderId, TicketType.UNCERTAIN_AUTO_FLAG, result);
         }
 
         List<RoomMemberEntity> members = roomMemberRepository.findByRoomId(roomId);
         List<UUID> memberIds = members.stream().map(RoomMemberEntity::getUserId).toList();
         Map<UUID, UserEntity> usersById = new HashMap<>();
         userRepository.findAllById(memberIds).forEach(u -> usersById.put(u.getId(), u));
-
-        if (newStatus == ModerationStatus.BLURRED) {
-            boolean hasMinor = usersById.values().stream().anyMatch(u -> u.getAccountType() == AccountType.MINOR);
-            if (hasMinor) {
-                createTicketIfAbsent(doc, roomId, senderId, TicketType.MINOR_BLURRED, result);
-            }
-        }
 
         // [Bước 5] [SECURITY] Lọc quyền truy cập riêng cho từng thành viên trước khi đẩy STOMP
         for (RoomMemberEntity member : members) {

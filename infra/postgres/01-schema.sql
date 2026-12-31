@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS training_samples (
     mongo_message_id        VARCHAR(64)  NOT NULL,
     media_object_key        VARCHAR(255) NOT NULL,
     ground_truth_label      VARCHAR(40)  NOT NULL CHECK (ground_truth_label IN ('Safe', 'Blood_Gore', 'Weapon_Threat', 'Fighting_Assault')),
-    sample_source           VARCHAR(30)  NOT NULL CHECK (sample_source IN ('APPEAL', 'UNCERTAINTY_FLAG', 'VIDEO_FRAME')),
+    sample_source           VARCHAR(30)  NOT NULL CHECK (sample_source IN ('APPEAL', 'UNCERTAINTY_FLAG', 'VIDEO_FRAME', 'ADMIN_UPLOAD')),
     sample_weight           NUMERIC(5,2) NOT NULL DEFAULT 1.00,
     status                  VARCHAR(24)  NOT NULL DEFAULT 'PENDING_CURATION' CHECK (status IN ('PENDING_CURATION', 'READY_FOR_TRAIN', 'TRAINED')),
     trained_in_version_id   UUID                 REFERENCES model_versions(id) ON DELETE SET NULL,
