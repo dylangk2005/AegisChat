@@ -7,6 +7,7 @@ import com.aegischat.common.enums.AccountStatus;
 import com.aegischat.common.enums.TrustLogStatus;
 import com.aegischat.common.enums.TrustReasonType;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -67,7 +68,7 @@ public class TrustScoreService {
     @Transactional
     public int refundPenaltyForMessage(UUID userId, UUID roomId, String mongoMessageId) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
 
         List<TrustScoreLogEntity> appliedLogs = logRepository.findByUserIdAndMongoMessageIdAndLogStatus(
                 userId, mongoMessageId, TrustLogStatus.APPLIED
@@ -113,7 +114,7 @@ public class TrustScoreService {
     @Transactional
     public TrustScoreLogEntity adjustScoreManually(UUID userId, int newTrustScore, boolean liftMediaRestriction) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         int clamped = clampScore(newTrustScore);
         int delta = clamped - user.getTrustScore();
         user.setTrustScore(clamped);
@@ -171,7 +172,7 @@ public class TrustScoreService {
             int delta
     ) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND));
         int newScore = clampScore(user.getTrustScore() + delta);
         user.setTrustScore(newScore);
 

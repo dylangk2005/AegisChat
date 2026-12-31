@@ -31,14 +31,16 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Upload,
   User as UserIcon,
+  UserPlus,
   Users,
   X
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { apiClient } from "@/services/apiClient";
 import type { AccountStatus, ChatRoom, Role, UserProfile, UserSearchItem } from "@/types/chat";
-import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
+import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem, TrainingSampleItem, TrainingSamplesSummary } from "@/types/admin";
 import type { ChatMessageView, VideoAnalysisMetadata } from "@/types/moderation";
 import { VideoTimelinePanel } from "@/components/chat/video/VideoTimelinePanel";
 
@@ -66,11 +68,35 @@ const VI_CLASS_LABEL: Record<string, string> = {
   Fighting_Assault: "Bạo lực / Xô xát"
 };
 
+const SAMPLE_LABEL_OPTIONS = [
+  { value: "Safe", label: "An toàn", shortLabel: "An toàn", color: "#16A34A" },
+  { value: "Blood_Gore", label: "Máu me / Thương tích", shortLabel: "Máu me", color: "#DC2626" },
+  { value: "Weapon_Threat", label: "Vũ khí / Đe dọa", shortLabel: "Vũ khí", color: "#D97706" },
+  { value: "Fighting_Assault", label: "Bạo lực / Xô xát", shortLabel: "Bạo lực", color: "#EA580C" }
+] as const;
+
+const ALLOWED_SAMPLE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ALLOWED_SAMPLE_EXT_RE = /\.(jpe?g|png|webp)$/i;
+const MAX_SAMPLE_BYTES = 10 * 1024 * 1024;
+
+interface QueuedSample {
+  id: string;
+  file: File;
+  previewUrl: string;
+  label: string;
+}
+
 const THRESHOLD_PRESETS = [
   { id: "relaxed", label: "Nới lỏng", blur: 0.55, block: 0.85, desc: "Ít làm mờ hơn, ưu tiên thoải mái" },
   { id: "balanced", label: "Cân bằng (Khuyên dùng)", blur: 0.45, block: 0.8, desc: "Mức chuẩn của hệ thống AegisChat" },
   { id: "strict", label: "Nghiêm ngặt", blur: 0.35, block: 0.7, desc: "Bảo vệ chặt hơn, nhạy với cảnh xô xát" }
 ] as const;
+
+function formatTicketCode(id: string): string {
+  const clean = id.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (clean.length <= 8) return `#${clean}`;
+  return `#${clean.slice(0, 4)}-${clean.slice(-4)}`;
+}
 
 function ticketTypeBadge(type: ModerationTicketItem["ticketType"]): { label: string; cls: string } {
   switch (type) {
@@ -92,6 +118,37 @@ function initials(name?: string | null): string {
   const parts = clean.split(/\s+/);
   if (parts.length >= 2) return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
   return clean.slice(0, 2).toUpperCase();
+}
+
+function AdminUserAvatar({
+  userId,
+  displayName,
+  avatarObjectKey
+}: {
+  userId: string;
+  displayName?: string | null;
+  avatarObjectKey?: string | null;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarObjectKey]);
+
+  if (avatarObjectKey && !imgFailed) {
+    return (
+      <div className="user-av shrink-0 overflow-hidden">
+        <img
+          src={`/api/v1/users/${userId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`}
+          alt={displayName || ""}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+        />
+      </div>
+    );
+  }
+  return <div className="user-av shrink-0">{initials(displayName)}</div>;
 }
 
 function relativeTimeVi(iso: string): string {
@@ -233,11 +290,13 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
   // Tab 1: Review Queue
   const [tickets, setTickets] = useState<ModerationTicketItem[]>([]);
-  const [ticketFilter, setTicketFilter] = useState<"all" | "uncertain" | "appeal" | "premod">("all");
+  const [ticketFilter, setTicketFilter] = useState<"all" | "pending" | "appeal" | "premod" | "resolved">("all");
   const [ticketQuery, setTicketQuery] = useState("");
   const [ticketPage, setTicketPage] = useState(1);
   const [selectedTicket, setSelectedTicket] = useState<ModerationTicketItem | null>(null);
   const [selectedMsg, setSelectedMsg] = useState<ChatMessageView | null>(null);
+  const [selectedRoomName, setSelectedRoomName] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [groundTruth, setGroundTruth] = useState("Safe");
   const [note, setNote] = useState("");
@@ -254,11 +313,15 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     [user.id]: { role: user.role, trustScore: user.trustScore, accountStatus: user.accountStatus }
   });
   const [drawerUser, setDrawerUser] = useState<UserSearchItem | null>(null);
+  const [userModalTab, setUserModalTab] = useState<"trust" | "ban">("trust");
   const [trustInput, setTrustInput] = useState(80);
   const [liftRestriction, setLiftRestriction] = useState(true);
-  const [userActionReason, setUserActionReason] = useState("");
+  const [trustReason, setTrustReason] = useState("");
+  const [banReasonInput, setBanReasonInput] = useState("");
   const [banDuration, setBanDuration] = useState<"24" | "168" | "perm">("24");
+  const [userActionBusy, setUserActionBusy] = useState(false);
   const [showCreateMod, setShowCreateMod] = useState(false);
+  const [newAdminDisplayName, setNewAdminDisplayName] = useState("");
   const [newAdminUsername, setNewAdminUsername] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
@@ -274,7 +337,28 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
   const [auditSearch, setAuditSearch] = useState("");
   const [auditPage, setAuditPage] = useState(1);
   const [retrainTag, setRetrainTag] = useState("");
+  const [sampleSummary, setSampleSummary] = useState<TrainingSamplesSummary | null>(null);
+  const [savedSamples, setSavedSamples] = useState<TrainingSampleItem[]>([]);
+  const [savedFilter, setSavedFilter] = useState<string>("ALL");
+  const [sampleMutatingId, setSampleMutatingId] = useState<string | null>(null);
+  const [queuedSamples, setQueuedSamples] = useState<QueuedSample[]>([]);
+  const [defaultUploadLabel, setDefaultUploadLabel] = useState<string>("Safe");
+  const [isDropDragging, setIsDropDragging] = useState(false);
+  const [perfView, setPerfView] = useState<"f1" | "cm">("f1");
+  const [uploadingSamples, setUploadingSamples] = useState(false);
+  const manualFileInputRef = useRef<HTMLInputElement | null>(null);
+  const queuedSamplesRef = useRef<QueuedSample[]>([]);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    queuedSamplesRef.current = queuedSamples;
+  }, [queuedSamples]);
+
+  useEffect(() => {
+    return () => {
+      queuedSamplesRef.current.forEach((s) => URL.revokeObjectURL(s.previewUrl));
+    };
+  }, []);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -290,45 +374,75 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (retrainModalOpen) setRetrainModalOpen(false);
+      if (lightboxImage) setLightboxImage(null);
+      else if (retrainModalOpen) setRetrainModalOpen(false);
       else if (rollbackTarget) setRollbackTarget(null);
+      else if (showCreateMod) setShowCreateMod(false);
       else if (drawerUser) setDrawerUser(null);
       else onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, retrainModalOpen, rollbackTarget, drawerUser, onClose]);
+  }, [open, lightboxImage, retrainModalOpen, rollbackTarget, showCreateMod, drawerUser, onClose]);
 
   const loadTickets = async () => {
     const items = await apiClient.listTickets();
     setTickets(items);
     if (!selectedTicket && items.length > 0) {
-      await handleSelectTicket(items[0], false);
+      const firstOpen = items.find((x) => x.status === "PENDING" || x.status === "IN_REVIEW") ?? items[0];
+      await handleSelectTicket(firstOpen, false);
     }
   };
 
   const loadSuperAdminData = async () => {
     if (!isSuperAdmin) return;
-    const [mdls, cfg, logs] = await Promise.all([
+    const [mdls, cfg, logs, summary, samplesList] = await Promise.all([
       apiClient.listModels(),
       apiClient.getAiConfig(),
-      apiClient.listAuditLogs()
+      apiClient.listAuditLogs(),
+      apiClient.getTrainingSamplesSummary().catch(() => null),
+      apiClient.listTrainingSamples().catch(() => [] as TrainingSampleItem[])
     ]);
     setModels(mdls);
     setConfig(cfg);
     setSavedConfig(cfg);
     setAuditLogs(logs);
+    if (summary) setSampleSummary(summary);
+    setSavedSamples(samplesList);
+  };
+
+  const syncMetaFromAdminUsers = (items: AdminUserItem[]) => {
+    setUserMetaMap((prev) => {
+      const next = { ...prev };
+      for (const u of items) {
+        next[u.id] = {
+          role: u.role,
+          trustScore: u.trustScore,
+          accountStatus: u.accountStatus,
+          banReason: u.banReason || undefined,
+          banLabel:
+            u.accountStatus === "BANNED"
+              ? "Vĩnh viễn"
+              : u.accountStatus === "TEMP_BANNED"
+                ? "Tạm khóa"
+                : undefined
+        };
+      }
+      return next;
+    });
   };
 
   const loadUsersAndRooms = async () => {
     const [usersRes, roomsRes] = await Promise.all([
-      apiClient.searchUsers("").catch(() => [] as UserSearchItem[]),
+      apiClient.listAdminUsers("").catch(() => [] as AdminUserItem[]),
       apiClient.listRooms("INBOX").catch(() => [] as ChatRoom[])
     ]);
+    syncMetaFromAdminUsers(usersRes);
     const selfEntry: UserSearchItem = {
       id: user.id,
       username: user.username,
       displayName: user.displayName,
+      avatarObjectKey: user.avatarObjectKey,
       accountType: user.accountType
     };
     const allUsers = usersRes.some((u) => u.id === user.id) ? usersRes : [selfEntry, ...usersRes];
@@ -354,8 +468,10 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       const detail = await apiClient.getTicketDetail(t.id);
       setSelectedTicket(detail.ticket);
       setSelectedMsg(detail.message);
+      setSelectedRoomName(detail.roomName ?? null);
     } catch {
       setSelectedMsg(null);
+      setSelectedRoomName(null);
     }
   };
 
@@ -365,9 +481,21 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       const updated = await apiClient.claimTicket(selectedTicket.id);
       setSelectedTicket(updated);
       setTickets((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-      notify(`Đã nhận xử lý phiếu #${updated.id.slice(0, 8)} — bạn có thể đưa ra quyết định.`);
+      notify(`Đã nhận xử lý phiếu ${formatTicketCode(updated.id)}. Bạn có thể đưa ra quyết định ngay bây giờ.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không thể nhận phiếu.");
+    }
+  };
+
+  const handleUnclaim = async () => {
+    if (!selectedTicket) return;
+    try {
+      const updated = await apiClient.unclaimTicket(selectedTicket.id);
+      setSelectedTicket(updated);
+      setTickets((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      notify(`Đã đưa phiếu ${formatTicketCode(updated.id)} trở lại hàng chờ.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Không thể hủy nhận phiếu.");
     }
   };
 
@@ -395,6 +523,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
         setSelectedTicket(updated);
       }
       void loadSuperAdminData().catch(() => undefined);
+      void loadUsersAndRooms().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Xử lý phiếu thất bại.");
     }
@@ -402,7 +531,8 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
   const handleSearchUsers = async (e: FormEvent) => {
     e.preventDefault();
-    const res = await apiClient.searchUsers(userSearch.trim());
+    const res = await apiClient.listAdminUsers(userSearch.trim());
+    syncMetaFromAdminUsers(res);
     setFoundUsers(res);
     setUserPage(1);
   };
@@ -423,37 +553,53 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
   const openManageDrawer = (u: UserSearchItem) => {
     const meta = getUserMeta(u);
+    const isBanned = meta.accountStatus === "TEMP_BANNED" || meta.accountStatus === "BANNED";
     setDrawerUser(u);
     setTrustInput(meta.trustScore);
-    setUserActionReason("");
+    setTrustReason("");
+    setBanReasonInput("");
+    setBanDuration("24");
+    setUserModalTab(isBanned && meta.role !== "SUPER_ADMIN" ? "ban" : "trust");
   };
 
   const handleAdjustTrust = async (overrideScore?: number) => {
     if (!drawerUser) return;
     const targetScore = overrideScore ?? trustInput;
     setTrustInput(targetScore);
+    setUserActionBusy(true);
     try {
-      const res = await apiClient.adjustUserTrust(drawerUser.id, targetScore, liftRestriction, userActionReason);
+      const res = await apiClient.adjustUserTrust(drawerUser.id, targetScore, liftRestriction, trustReason);
       setUserMetaMap((prev) => ({
         ...prev,
         [drawerUser.id]: {
           ...getUserMeta(drawerUser),
           trustScore: res.trustScore,
-          accountStatus: res.trustScore >= 80 ? "GOOD" : res.trustScore < 20 ? "MEDIA_RESTRICTED" : "MONITORED"
+          accountStatus:
+            res.trustScore >= 80
+              ? "GOOD"
+              : res.trustScore >= 50
+                ? "WARNED"
+                : res.trustScore >= 20
+                  ? "MONITORED"
+                  : "MEDIA_RESTRICTED"
         }
       }));
+      setTrustReason("");
       notify(`Đã cập nhật độ tin cậy @${drawerUser.username} -> ${res.trustScore}/100`);
       void loadSuperAdminData().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không thể cập nhật độ tin cậy.");
+    } finally {
+      setUserActionBusy(false);
     }
   };
 
   const handleBan = async () => {
     if (!drawerUser) return;
+    setUserActionBusy(true);
     try {
       const hrs = banDuration === "perm" ? null : Number(banDuration);
-      const reason = userActionReason.trim() || "Vi phạm quy tắc an toàn nội dung";
+      const reason = banReasonInput.trim() || "Vi phạm quy tắc an toàn nội dung";
       const res = await apiClient.banUser(drawerUser.id, hrs, reason);
       const status = (res.accountStatus as AccountStatus) || (hrs === null ? "BANNED" : "TEMP_BANNED");
       setUserMetaMap((prev) => ({
@@ -466,17 +612,21 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
           banReason: reason
         }
       }));
+      setBanReasonInput("");
       notify(`Đã khóa tài khoản @${drawerUser.username}.`);
       void loadSuperAdminData().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Khóa tài khoản thất bại.");
+    } finally {
+      setUserActionBusy(false);
     }
   };
 
   const handleUnban = async () => {
     if (!drawerUser) return;
+    setUserActionBusy(true);
     try {
-      const res = await apiClient.unbanUser(drawerUser.id, userActionReason.trim() || "Mở khóa bởi Admin");
+      const res = await apiClient.unbanUser(drawerUser.id, banReasonInput.trim() || "Mở khóa bởi Admin");
       setUserMetaMap((prev) => ({
         ...prev,
         [drawerUser.id]: {
@@ -487,22 +637,27 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
           banReason: ""
         }
       }));
+      setBanReasonInput("");
       notify(`Đã mở khóa @${drawerUser.username} về chế độ giám sát (${res.trustScore}/100).`);
       void loadSuperAdminData().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Mở khóa thất bại.");
+    } finally {
+      setUserActionBusy(false);
     }
   };
 
   const handleCreateAdmin = async (e: FormEvent) => {
     e.preventDefault();
+    setUserActionBusy(true);
     try {
       const res = await apiClient.createAdminAccount({
         username: newAdminUsername.trim(),
         email: newAdminEmail.trim(),
         password: newAdminPassword,
-        displayName: newAdminUsername.trim()
+        displayName: newAdminDisplayName.trim() || newAdminUsername.trim()
       });
+      setNewAdminDisplayName("");
       setNewAdminUsername("");
       setNewAdminEmail("");
       setNewAdminPassword("");
@@ -512,6 +667,151 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       void loadSuperAdminData().catch(() => undefined);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không thể tạo kiểm duyệt viên.");
+    } finally {
+      setUserActionBusy(false);
+    }
+  };
+
+  const enqueueManualFiles = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+    const valid: QueuedSample[] = [];
+    let skippedType = 0;
+    let skippedSize = 0;
+
+    for (const file of incoming) {
+      const okType = ALLOWED_SAMPLE_MIME.has(file.type) || (!file.type && ALLOWED_SAMPLE_EXT_RE.test(file.name));
+      if (!okType) {
+        skippedType += 1;
+        continue;
+      }
+      if (file.size > MAX_SAMPLE_BYTES) {
+        skippedSize += 1;
+        continue;
+      }
+      valid.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        label: defaultUploadLabel
+      });
+    }
+
+    if (valid.length > 0) {
+      setQueuedSamples((prev) => [...prev, ...valid]);
+    }
+    if (skippedType > 0 || skippedSize > 0) {
+      const reasons: string[] = [];
+      if (skippedType > 0) reasons.push(`${skippedType} tệp không đúng định dạng ảnh`);
+      if (skippedSize > 0) reasons.push(`${skippedSize} ảnh vượt quá 10 MB`);
+      notify(`Đã bỏ qua ${reasons.join(", ")}.`);
+    }
+    if (manualFileInputRef.current) manualFileInputRef.current.value = "";
+  };
+
+  const removeQueuedSample = (id: string) => {
+    setQueuedSamples((prev) => {
+      const target = prev.find((s) => s.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((s) => s.id !== id);
+    });
+  };
+
+  const clearQueuedSamples = () => {
+    setQueuedSamples((prev) => {
+      prev.forEach((s) => URL.revokeObjectURL(s.previewUrl));
+      return [];
+    });
+    if (manualFileInputRef.current) manualFileInputRef.current.value = "";
+  };
+
+  const updateQueuedSampleLabel = (id: string, label: string) => {
+    setQueuedSamples((prev) => prev.map((s) => (s.id === id ? { ...s, label } : s)));
+  };
+
+  const applyLabelToAllQueued = (label: string) => {
+    setDefaultUploadLabel(label);
+    setQueuedSamples((prev) => prev.map((s) => ({ ...s, label })));
+  };
+
+  const handleUploadManualSamples = async () => {
+    if (queuedSamples.length === 0) {
+      notify("Vui lòng chọn ít nhất một ảnh để bổ sung mẫu.");
+      return;
+    }
+    const grouped = new Map<string, File[]>();
+    for (const item of queuedSamples) {
+      const bucket = grouped.get(item.label) ?? [];
+      bucket.push(item.file);
+      grouped.set(item.label, bucket);
+    }
+
+    setUploadingSamples(true);
+    try {
+      let lastSummary: TrainingSamplesSummary | null = null;
+      let totalUploaded = 0;
+      const groupParts: string[] = [];
+
+      for (const [label, files] of grouped.entries()) {
+        const updated = await apiClient.uploadTrainingSamples(files, label, 1.5);
+        lastSummary = updated;
+        const added = updated.uploadedCount ?? files.length;
+        totalUploaded += added;
+        groupParts.push(`${VI_CLASS_LABEL[label] || label}: ${added}`);
+      }
+
+      if (lastSummary) {
+        setSampleSummary(lastSummary);
+        notify(
+          `Đã thêm ${totalUploaded} ảnh mẫu (${groupParts.join(", ")}) · ${lastSummary.readyCount} mẫu chờ học (tối thiểu ${lastSummary.minRequired}).`
+        );
+      }
+      clearQueuedSamples();
+      void apiClient.listTrainingSamples().then(setSavedSamples).catch(() => undefined);
+      void apiClient.listAuditLogs().then(setAuditLogs).catch(() => undefined);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Tải ảnh mẫu thất bại.");
+    } finally {
+      setUploadingSamples(false);
+    }
+  };
+
+  const formatSampleSourceVi = (src: string) => {
+    if (src === "ADMIN_UPLOAD") return "Thủ công";
+    if (src === "VIDEO_FRAME") return "Khung video";
+    if (src === "UNCERTAINTY_FLAG") return "AI phân vân";
+    return "Duyệt phiếu";
+  };
+
+  const handleUpdateSavedSampleLabel = async (sampleId: string, newLabel: string) => {
+    setSampleMutatingId(sampleId);
+    try {
+      const updatedSummary = await apiClient.updateTrainingSampleLabel(sampleId, newLabel);
+      setSampleSummary(updatedSummary);
+      setSavedSamples((prev) =>
+        prev.map((item) => (item.id === sampleId ? { ...item, groundTruthLabel: newLabel } : item))
+      );
+      notify("Đã cập nhật nhãn mẫu huấn luyện.");
+      void apiClient.listAuditLogs().then(setAuditLogs).catch(() => undefined);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Không thể cập nhật nhãn mẫu.");
+    } finally {
+      setSampleMutatingId(null);
+    }
+  };
+
+  const handleDeleteSavedSample = async (sampleId: string) => {
+    setSampleMutatingId(sampleId);
+    try {
+      const updatedSummary = await apiClient.deleteTrainingSample(sampleId);
+      setSampleSummary(updatedSummary);
+      setSavedSamples((prev) => prev.filter((item) => item.id !== sampleId));
+      notify("Đã gỡ mẫu khỏi hàng chờ huấn luyện.");
+      void apiClient.listAuditLogs().then(setAuditLogs).catch(() => undefined);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Không thể gỡ mẫu.");
+    } finally {
+      setSampleMutatingId(null);
     }
   };
 
@@ -521,7 +821,14 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       const res = await apiClient.triggerRetrain(retrainTag.trim() || undefined);
       setRetrainTag("");
       setRetrainModalOpen(false);
-      notify(`Kết quả Retrain: ${String(res.status ?? "OK")} (${String(res.versionTag ?? "")})`);
+      const statusStr = String(res.status ?? "OK");
+      const f1Val = typeof res.macroF1Score === "number" ? ` · F1=${(res.macroF1Score * 100).toFixed(2)}%` : "";
+      const warnStr = res.warning ? ` — ${String(res.warning)}` : "";
+      notify(
+        statusStr === "DEPLOYED"
+          ? `Đã triển khai ${String(res.versionTag ?? "")}${f1Val}`
+          : `Từ chối triển khai (giữ bản hiện tại)${f1Val}${warnStr}`
+      );
       await loadSuperAdminData();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Retrain thất bại.");
@@ -573,21 +880,33 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     setConfig({ ...config, baseThetaBlock: clamped });
   };
 
-  // Filtered + Paginated Tickets
-  const filteredTickets = tickets.filter((t) => {
-    const q = ticketQuery.trim().toLowerCase();
-    const senderName = userDir[t.senderId]?.displayName || "";
-    const matchText =
-      !q ||
-      t.id.toLowerCase().includes(q) ||
-      senderName.toLowerCase().includes(q) ||
-      (VI_CLASS_LABEL[t.aiOriginalLabel] || t.aiOriginalLabel).toLowerCase().includes(q);
-    if (!matchText) return false;
-    if (ticketFilter === "uncertain") return t.ticketType === "UNCERTAIN_AUTO_FLAG";
-    if (ticketFilter === "appeal") return t.ticketType === "FALSE_POSITIVE_APPEAL";
-    if (ticketFilter === "premod") return t.ticketType === "PREMOD_HOLD";
-    return true;
-  });
+  // Filtered + Sorted (pending first) + Paginated Tickets
+  const filteredTickets = tickets
+    .filter((t) => {
+      const q = ticketQuery.trim().toLowerCase();
+      const senderName = userDir[t.senderId]?.displayName || "";
+      const code = formatTicketCode(t.id).toLowerCase();
+      const matchText =
+        !q ||
+        t.id.toLowerCase().includes(q) ||
+        code.includes(q) ||
+        senderName.toLowerCase().includes(q) ||
+        (VI_CLASS_LABEL[t.aiOriginalLabel] || t.aiOriginalLabel).toLowerCase().includes(q);
+      if (!matchText) return false;
+      if (ticketFilter === "pending") return t.status === "PENDING" || t.status === "IN_REVIEW";
+      if (ticketFilter === "appeal") {
+        return t.ticketType === "FALSE_POSITIVE_APPEAL" || t.ticketType === "FALSE_NEGATIVE_REPORT";
+      }
+      if (ticketFilter === "premod") return t.ticketType === "PREMOD_HOLD";
+      if (ticketFilter === "resolved") return t.status === "APPROVED_SAFE" || t.status === "CONFIRMED_VIOLATION";
+      return true;
+    })
+    .sort((a, b) => {
+      const aResolved = a.status === "APPROVED_SAFE" || a.status === "CONFIRMED_VIOLATION" ? 1 : 0;
+      const bResolved = b.status === "APPROVED_SAFE" || b.status === "CONFIRMED_VIOLATION" ? 1 : 0;
+      if (aResolved !== bResolved) return aResolved - bResolved;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
   const TICKETS_PER_PAGE = 6;
   const ticketTotalPages = Math.max(1, Math.ceil(filteredTickets.length / TICKETS_PER_PAGE));
   const pagedTickets = filteredTickets.slice((ticketPage - 1) * TICKETS_PER_PAGE, ticketPage * TICKETS_PER_PAGE);
@@ -607,7 +926,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     const matchKw = !kw || `${u.displayName} @${u.username}`.toLowerCase().includes(kw);
     return matchChip && matchKw;
   });
-  const USERS_PER_PAGE = 7;
+  const USERS_PER_PAGE = 10;
   const userTotalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
   const pagedUsers = filteredUsers.slice((userPage - 1) * USERS_PER_PAGE, userPage * USERS_PER_PAGE);
 
@@ -646,8 +965,42 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
   const chartData = [...models].reverse().map((m) => ({
     version: m.versionTag,
-    macroF1: Number(((m.macroF1Score ?? 0) * 100).toFixed(1))
+    macroF1: Number(((m.macroF1Score ?? 0) * 100).toFixed(2))
   }));
+
+  const readySampleCount = sampleSummary?.readyCount ?? 0;
+  const minRequiredSamples = sampleSummary?.minRequired ?? 10;
+  const isReadyToRetrain = readySampleCount >= minRequiredSamples;
+  const manualSourceCount = sampleSummary?.bySource?.ADMIN_UPLOAD ?? 0;
+  const reviewSourceCount = Math.max(0, readySampleCount - manualSourceCount);
+
+  const activeFpr = activeModel?.falsePositiveRate ?? null;
+  const fprSubtitle =
+    activeFpr == null
+      ? "Chưa có dữ liệu ảnh bẫy"
+      : activeFpr < 0.05
+        ? "Rất thấp"
+        : activeFpr < 0.12
+          ? "Kiểm soát tốt trên ảnh bẫy"
+          : "Cần bổ sung ảnh bẫy";
+
+  const rawCm = activeModel?.confusionMatrix as { labels?: unknown; matrix?: unknown } | null | undefined;
+  const activeConfusionMatrix =
+    rawCm && Array.isArray(rawCm.labels) && Array.isArray(rawCm.matrix) && rawCm.matrix.length > 0
+      ? {
+          labels: rawCm.labels.map((l) => String(l)),
+          matrix: (rawCm.matrix as unknown[]).map((row) =>
+            Array.isArray(row) ? row.map((v) => Number(v) || 0) : []
+          )
+        }
+      : null;
+
+  const queuedLabelCounts = queuedSamples.reduce<Record<string, number>>((acc, item) => {
+    acc[item.label] = (acc[item.label] ?? 0) + 1;
+    return acc;
+  }, {});
+  const defaultOptionObj =
+    SAMPLE_LABEL_OPTIONS.find((opt) => opt.value === defaultUploadLabel) ?? SAMPLE_LABEL_OPTIONS[0];
 
   const hasUnsavedConfig =
     Boolean(config && savedConfig) &&
@@ -683,6 +1036,9 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
     }
     if (meta.accountStatus === "MONITORED") {
       return { label: "Đang giám sát", cls: "badge-warn", color: "var(--warn)" };
+    }
+    if (meta.accountStatus === "WARNED") {
+      return { label: "Cảnh báo", cls: "badge-warn", color: "var(--warn)" };
     }
     return { label: "Hoạt động", cls: "badge-safe", color: "var(--safe)" };
   };
@@ -806,11 +1162,13 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
         </div>
 
         <div className="admin-sidebar-foot">
-          <div className="px-1.5">
-            <div className="text-xs font-semibold">{user.displayName}</div>
-            <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-              {isSuperAdmin ? "Quản trị viên cấp cao" : "Kiểm duyệt viên"}
-            </div>
+          <div
+            className="flex items-center gap-2 px-2 py-1 text-xs font-semibold"
+            style={{ color: "var(--text-primary)" }}
+            title={`@${user.username} · ${user.displayName}`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--brand)" }} />
+            <span className="truncate">{isSuperAdmin ? "Quản trị cấp cao" : "Kiểm duyệt viên"}</span>
           </div>
           <button type="button" className="aegis-btn aegis-btn-subtle w-full" onClick={onClose}>
             <ArrowLeft className="h-4 w-4" />
@@ -864,9 +1222,10 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                     {(
                       [
                         ["all", "Tất cả"],
-                        ["uncertain", "AI phân vân"],
+                        ["pending", `Chờ duyệt (${pendingCount})`],
                         ["appeal", "Khiếu nại"],
-                        ["premod", "Tạm giữ"]
+                        ["premod", "Tạm giữ"],
+                        ["resolved", "Đã xử lý"]
                       ] as const
                     ).map(([k, lbl]) => (
                       <button
@@ -893,16 +1252,17 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                     pagedTickets.map((t) => {
                       const badge = ticketTypeBadge(t.ticketType);
                       const senderName = userDir[t.senderId]?.displayName || "Người gửi";
+                      const isResolvedItem = t.status === "APPROVED_SAFE" || t.status === "CONFIRMED_VIOLATION";
                       return (
                         <button
                           key={t.id}
                           type="button"
-                          className={`ticket-card ${selectedTicket?.id === t.id ? "active" : ""}`}
+                          className={`ticket-card ${isResolvedItem ? "resolved" : ""} ${selectedTicket?.id === t.id ? "active" : ""}`}
                           onClick={() => void handleSelectTicket(t)}
                         >
                           <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="mono font-bold text-xs">#{t.id.slice(0, 8)}</span>
-                            <span className={`aegis-badge ${badge.cls}`}>{badge.label}</span>
+                            <span className="mono font-bold text-xs">{formatTicketCode(t.id)}</span>
+                            <span className={`aegis-badge badge-role ${badge.cls}`}>{badge.label}</span>
                           </div>
                           <div className="flex items-center justify-between text-xs font-semibold">
                             <span>{senderName}</span>
@@ -914,11 +1274,19 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                             <span>AI nghi ngờ: {VI_CLASS_LABEL[t.aiOriginalLabel] || t.aiOriginalLabel}</span>
                             <span title={new Date(t.createdAt).toLocaleString("vi-VN")}>{relativeTimeVi(t.createdAt)}</span>
                           </div>
-                          {t.status === "IN_REVIEW" && (!t.assignedAdminId || t.assignedAdminId === user.id) && (
-                            <div className="mt-1.5">
+                          <div className="mt-1.5">
+                            {t.status === "APPROVED_SAFE" ? (
+                              <span className="aegis-badge badge-safe">Đã duyệt an toàn</span>
+                            ) : t.status === "CONFIRMED_VIOLATION" ? (
+                              <span className="aegis-badge badge-danger">Đã xác nhận vi phạm</span>
+                            ) : t.status === "IN_REVIEW" && (!t.assignedAdminId || t.assignedAdminId === user.id) ? (
                               <span className="aegis-badge badge-safe">Bạn đang xử lý</span>
-                            </div>
-                          )}
+                            ) : t.status === "IN_REVIEW" ? (
+                              <span className="aegis-badge badge-warn">Đang có người xử lý</span>
+                            ) : (
+                              <span className="aegis-badge badge-neutral">Chờ duyệt</span>
+                            )}
+                          </div>
                         </button>
                       );
                     })
@@ -954,34 +1322,46 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                           <ArrowLeft className="h-3.5 w-3.5" />
                           Hàng chờ
                         </button>
-                        <h1 className="text-lg font-bold">Phiếu #{selectedTicket.id.slice(0, 8)}</h1>
-                        <span className={`aegis-badge ${ticketTypeBadge(selectedTicket.ticketType).cls}`}>
+                        <h1 className="text-lg font-bold">Phiếu {formatTicketCode(selectedTicket.id)}</h1>
+                        <span className={`aegis-badge badge-role ${ticketTypeBadge(selectedTicket.ticketType).cls}`}>
                           {ticketTypeBadge(selectedTicket.ticketType).label}
                         </span>
                       </div>
-                      <span
-                        className={`aegis-badge ${
-                          selectedTicket.status === "IN_REVIEW"
-                            ? isClaimedByOther
-                              ? "badge-warn"
-                              : "badge-safe"
-                            : selectedTicket.status === "APPROVED_SAFE"
-                              ? "badge-safe"
-                              : selectedTicket.status === "CONFIRMED_VIOLATION"
-                                ? "badge-danger"
-                                : "badge-neutral"
-                        }`}
-                      >
-                        {selectedTicket.status === "PENDING"
-                          ? "Chưa có người nhận"
-                          : selectedTicket.status === "IN_REVIEW"
-                            ? isClaimedByOther
-                              ? "Admin khác đang xử lý"
-                              : "Bạn đang xử lý"
-                            : selectedTicket.status === "APPROVED_SAFE"
-                              ? "Đã duyệt an toàn"
-                              : "Đã xác nhận vi phạm"}
-                      </span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`aegis-badge ${
+                            selectedTicket.status === "IN_REVIEW"
+                              ? isClaimedByOther
+                                ? "badge-warn"
+                                : "badge-safe"
+                              : selectedTicket.status === "APPROVED_SAFE"
+                                ? "badge-safe"
+                                : selectedTicket.status === "CONFIRMED_VIOLATION"
+                                  ? "badge-danger"
+                                  : "badge-neutral"
+                          }`}
+                        >
+                          {selectedTicket.status === "PENDING"
+                            ? "Chưa có người nhận"
+                            : selectedTicket.status === "IN_REVIEW"
+                              ? isClaimedByOther
+                                ? "Admin khác đang xử lý"
+                                : "Bạn đang xử lý"
+                              : selectedTicket.status === "APPROVED_SAFE"
+                                ? "Đã duyệt an toàn"
+                                : "Đã xác nhận vi phạm"}
+                        </span>
+                        {selectedTicket.status === "IN_REVIEW" && (!isClaimedByOther || isSuperAdmin) && (
+                          <button
+                            type="button"
+                            className="aegis-btn aegis-btn-sm aegis-btn-subtle"
+                            onClick={() => void handleUnclaim()}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {isClaimedByOther ? "Thu hồi phiếu" : "Hủy nhận phiếu"}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="ticket-meta-grid">
@@ -1005,7 +1385,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                         </div>
                         <div className="min-w-0">
                           <div className="ticket-meta-label">Đoạn chat</div>
-                          <div className="ticket-meta-val">{selectedRoomInfo?.name || "Cuộc trò chuyện"}</div>
+                          <div className="ticket-meta-val">{selectedRoomName || selectedRoomInfo?.name || "Cuộc trò chuyện"}</div>
                         </div>
                       </div>
                       <div className="ticket-meta-item">
@@ -1030,10 +1410,34 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                               selectedMsg.messageType === "VIDEO" ? (
                                 <video ref={detailVideoRef} src={selectedMsg.mediaUrl} controls className="max-h-44 w-full" />
                               ) : (
-                                <img src={selectedMsg.mediaUrl} alt="Nội dung gốc" className="max-h-44 w-full object-contain" />
+                                <button
+                                  type="button"
+                                  className="compare-img-btn"
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      url: selectedMsg.mediaUrl!,
+                                      title: `Nội dung gốc · Phiếu ${formatTicketCode(selectedTicket.id)}`
+                                    })
+                                  }
+                                >
+                                  <img src={selectedMsg.mediaUrl} alt="Nội dung gốc" className="max-h-44 w-full object-contain" />
+                                  <span className="compare-zoom-hint">Phóng to</span>
+                                </button>
                               )
                             ) : activeEvidenceUrl ? (
-                              <img src={activeEvidenceUrl} alt="Khung hình trích xuất" className="max-h-44 w-full object-contain" />
+                              <button
+                                type="button"
+                                className="compare-img-btn"
+                                onClick={() =>
+                                  setLightboxImage({
+                                    url: activeEvidenceUrl,
+                                    title: `Khung hình trích xuất · Phiếu ${formatTicketCode(selectedTicket.id)}`
+                                  })
+                                }
+                              >
+                                <img src={activeEvidenceUrl} alt="Khung hình trích xuất" className="max-h-44 w-full object-contain" />
+                                <span className="compare-zoom-hint">Phóng to</span>
+                              </button>
                             ) : (
                               <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
                                 Không có URL ảnh gốc
@@ -1048,7 +1452,19 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                         <div className="rounded-xl border overflow-hidden">
                           <div className="h-44 flex items-center justify-center bg-slate-950/5">
                             {activeGradcamUrl ? (
-                              <img src={activeGradcamUrl} alt="Grad-CAM++" className="max-h-44 w-full object-contain" />
+                              <button
+                                type="button"
+                                className="compare-img-btn"
+                                onClick={() =>
+                                  setLightboxImage({
+                                    url: activeGradcamUrl,
+                                    title: `Vùng AI chú ý (Grad-CAM) · Phiếu ${formatTicketCode(selectedTicket.id)}`
+                                  })
+                                }
+                              >
+                                <img src={activeGradcamUrl} alt="Grad-CAM++" className="max-h-44 w-full object-contain" />
+                                <span className="compare-zoom-hint">Phóng to</span>
+                              </button>
                             ) : (
                               <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
                                 Chưa có bản đồ nhiệt Grad-CAM
@@ -1116,91 +1532,159 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                         })}
                       </div>
 
-                      <div className={`aegis-card verdict-card ${isLocked ? "locked" : ""}`}>
-                        <div className="verdict-gate">
-                          <div className="verdict-gate-icon">
-                            <ShieldCheck className="h-5 w-5" />
-                          </div>
-                          <div className="font-bold text-sm">
-                            {isTicketResolved
-                              ? "Phiếu này đã được xử lý xong"
-                              : isClaimedByOther
-                                ? "Phiếu đang được kiểm duyệt viên khác xử lý"
-                                : "Nhận phiếu để bắt đầu duyệt"}
-                          </div>
-                          <div className="text-xs max-w-xs" style={{ color: "var(--text-secondary)" }}>
-                            {isTicketResolved
-                              ? `Kết luận: ${VI_CLASS_LABEL[selectedTicket.humanGroundTruthLabel || ""] || selectedTicket.humanGroundTruthLabel || selectedTicket.status}`
-                              : "Nhận phiếu sẽ khóa xử lý cho bạn, tránh kiểm duyệt viên khác thao tác trùng."}
-                          </div>
-                          {selectedTicket.status === "PENDING" && (
-                            <button
-                              type="button"
-                              className="aegis-btn aegis-btn-primary verdict-gate-btn"
-                              onClick={() => void handleClaim()}
+                      {isTicketResolved ? (
+                        <div className="aegis-card resolved-summary-card">
+                          <div className="space-y-3">
+                            <div className="font-bold">Kết quả kiểm duyệt</div>
+                            <div
+                              className={`resolved-summary-banner ${
+                                selectedTicket.status === "APPROVED_SAFE" ? "safe" : "danger"
+                              }`}
                             >
-                              Nhận xử lý phiếu này
-                            </button>
+                              {selectedTicket.status === "APPROVED_SAFE" ? (
+                                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                              ) : (
+                                <ShieldAlert className="h-5 w-5 shrink-0" />
+                              )}
+                              <div>
+                                <div className="font-bold text-sm">
+                                  {selectedTicket.status === "APPROVED_SAFE"
+                                    ? "Đã duyệt an toàn"
+                                    : "Đã xác nhận vi phạm"}
+                                </div>
+                                <div className="text-xs opacity-90">
+                                  Nhãn chuẩn:{" "}
+                                  <strong>
+                                    {VI_CLASS_LABEL[selectedTicket.humanGroundTruthLabel || ""] ||
+                                      selectedTicket.humanGroundTruthLabel ||
+                                      "—"}
+                                  </strong>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span style={{ color: "var(--text-secondary)" }}>Thời điểm xử lý</span>
+                                <span className="font-medium">
+                                  {selectedTicket.resolvedAt
+                                    ? new Date(selectedTicket.resolvedAt).toLocaleString("vi-VN")
+                                    : "—"}
+                                </span>
+                              </div>
+                              <div>
+                                <div style={{ color: "var(--text-secondary)" }} className="mb-0.5">
+                                  Ghi chú kiểm duyệt viên
+                                </div>
+                                <div
+                                  className="px-2.5 py-2 rounded-lg"
+                                  style={{ background: "var(--surface)", color: "var(--text-primary)" }}
+                                >
+                                  {selectedTicket.moderatorNote?.trim() || "Không có ghi chú"}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {isSuperAdmin && (
+                            <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                              Nếu đã tích đưa vào học lại, ảnh mẫu đang hiển thị ở tab <strong>Mô hình AI</strong>.
+                            </div>
                           )}
                         </div>
+                      ) : (
+                        <div className={`aegis-card verdict-card ${isLocked ? "locked" : ""}`}>
+                          <div className="verdict-gate">
+                            <div className="verdict-gate-icon">
+                              <ShieldCheck className="h-5 w-5" />
+                            </div>
+                            <div className="font-bold text-sm">
+                              {isClaimedByOther
+                                ? "Phiếu đang được kiểm duyệt viên khác xử lý"
+                                : "Nhận phiếu để bắt đầu duyệt"}
+                            </div>
+                            <div className="text-xs max-w-xs" style={{ color: "var(--text-secondary)" }}>
+                              Nhận phiếu sẽ khóa xử lý cho bạn, tránh kiểm duyệt viên khác thao tác trùng.
+                            </div>
+                            {selectedTicket.status === "PENDING" && (
+                              <button
+                                type="button"
+                                className="aegis-btn aegis-btn-primary verdict-gate-btn"
+                                onClick={() => void handleClaim()}
+                              >
+                                Nhận xử lý phiếu này
+                              </button>
+                            )}
+                            {isClaimedByOther && isSuperAdmin && (
+                              <button
+                                type="button"
+                                className="aegis-btn aegis-btn-subtle verdict-gate-btn"
+                                onClick={() => void handleUnclaim()}
+                              >
+                                <RotateCcw className="h-4 w-4" />
+                                Thu hồi về hàng chờ
+                              </button>
+                            )}
+                          </div>
 
-                        <div className="verdict-form-wrap">
-                          <div>
-                            <div className="font-bold mb-2.5">Quyết định của bạn</div>
-                            <label className="field-label">
-                              <span>Loại vi phạm (khi xác nhận vi phạm)</span>
-                            </label>
-                            <select
-                              className="field-input"
-                              value={groundTruth}
-                              onChange={(e) => setGroundTruth(e.target.value)}
-                              disabled={isLocked}
-                            >
-                              <option value="Blood_Gore">Máu me / Thương tích</option>
-                              <option value="Weapon_Threat">Vũ khí / Đe dọa</option>
-                              <option value="Fighting_Assault">Bạo lực / Xô xát</option>
-                              <option value="Safe">An toàn (Không vi phạm)</option>
-                            </select>
-                            <label className="field-label">Ghi chú xử lý (tùy chọn)</label>
-                            <input
-                              className="field-input"
-                              placeholder="Ví dụ: Ảnh sinh hoạt bình thường..."
-                              value={note}
-                              onChange={(e) => setNote(e.target.value)}
-                              disabled={isLocked}
-                            />
-                            <label className="flex items-center gap-2 text-xs mt-1">
+                          <div className="verdict-form-wrap">
+                            <div>
+                              <div className="font-bold mb-2.5">Quyết định của bạn</div>
+                              <label className="field-label">
+                                <span>Loại vi phạm (khi xác nhận vi phạm)</span>
+                              </label>
+                              <select
+                                className="field-input"
+                                value={groundTruth}
+                                onChange={(e) => setGroundTruth(e.target.value)}
+                                disabled={isLocked}
+                              >
+                                <option value="Blood_Gore">Máu me / Thương tích</option>
+                                <option value="Weapon_Threat">Vũ khí / Đe dọa</option>
+                                <option value="Fighting_Assault">Bạo lực / Xô xát</option>
+                                <option value="Safe">An toàn (Không vi phạm)</option>
+                              </select>
+                              <label className="field-label">Ghi chú xử lý (tùy chọn)</label>
                               <input
-                                type="checkbox"
-                                checked={addToTraining}
-                                onChange={(e) => setAddToTraining(e.target.checked)}
+                                className="field-input"
+                                placeholder="Ví dụ: Ảnh sinh hoạt bình thường..."
+                                value={note}
+                                onChange={(e) => setNote(e.target.value)}
                                 disabled={isLocked}
                               />
-                              <span>Đưa mẫu vào hàng đợi học cải thiện AI</span>
-                            </label>
-                          </div>
+                              <label className="flex items-center gap-2 text-xs mt-1">
+                                <input
+                                  type="checkbox"
+                                  checked={addToTraining}
+                                  onChange={(e) => setAddToTraining(e.target.checked)}
+                                  disabled={isLocked}
+                                />
+                                <span>Đưa mẫu vào hàng đợi học cải thiện AI</span>
+                              </label>
+                            </div>
 
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              className="aegis-btn aegis-btn-safe flex-1"
-                              disabled={isLocked}
-                              title="Tự động ghi nhận An toàn và chuyển sang phiếu kế tiếp"
-                              onClick={() => void handleResolve("APPROVE_SAFE")}
-                            >
-                              Duyệt an toàn (Hoàn điểm)
-                            </button>
-                            <button
-                              type="button"
-                              className="aegis-btn aegis-btn-danger flex-1"
-                              disabled={isLocked}
-                              onClick={() => void handleResolve("CONFIRM_VIOLATION")}
-                            >
-                              Xác nhận vi phạm
-                            </button>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                className="aegis-btn aegis-btn-safe flex-1"
+                                disabled={isLocked}
+                                title="Tự động ghi nhận An toàn và chuyển sang phiếu kế tiếp"
+                                onClick={() => void handleResolve("APPROVE_SAFE")}
+                              >
+                                Duyệt an toàn (Hoàn điểm)
+                              </button>
+                              <button
+                                type="button"
+                                className="aegis-btn aegis-btn-danger flex-1"
+                                disabled={isLocked}
+                                onClick={() => void handleResolve("CONFIRM_VIOLATION")}
+                              >
+                                Xác nhận vi phạm
+                              </button>
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </>
                 )}
@@ -1211,7 +1695,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
 
         {/* TAB 2: NGƯỜI DÙNG */}
         {tab === "users" && (
-          <div key="users" className="portal-view">
+          <div key="users" className="portal-view users-view">
             <div className="admin-toolbar">
               <div className="flex items-center gap-2.5">
                 {sidebarExpandBtn}
@@ -1242,9 +1726,10 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                   <button
                     type="button"
                     className="aegis-btn aegis-btn-primary"
-                    onClick={() => setShowCreateMod((v) => !v)}
+                    onClick={() => setShowCreateMod(true)}
                   >
-                    + Kiểm duyệt viên
+                    <UserPlus className="h-4 w-4" />
+                    Kiểm duyệt viên
                   </button>
                 )}
               </form>
@@ -1274,46 +1759,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
               ))}
             </div>
 
-            {isSuperAdmin && showCreateMod && (
-              <div className="aegis-card max-w-lg">
-                <div className="font-bold mb-2">Tạo tài khoản Kiểm duyệt viên (ADMIN)</div>
-                <form onSubmit={(e) => void handleCreateAdmin(e)} className="space-y-2.5">
-                  <input
-                    className="field-input"
-                    placeholder="Username (vd: mod_02)"
-                    value={newAdminUsername}
-                    onChange={(e) => setNewAdminUsername(e.target.value)}
-                    required
-                  />
-                  <input
-                    className="field-input"
-                    type="email"
-                    placeholder="Email"
-                    value={newAdminEmail}
-                    onChange={(e) => setNewAdminEmail(e.target.value)}
-                    required
-                  />
-                  <input
-                    className="field-input"
-                    type="password"
-                    placeholder="Mật khẩu"
-                    value={newAdminPassword}
-                    onChange={(e) => setNewAdminPassword(e.target.value)}
-                    required
-                  />
-                  <div className="flex gap-2">
-                    <button type="submit" className="aegis-btn aegis-btn-primary">
-                      Tạo tài khoản Admin
-                    </button>
-                    <button type="button" className="aegis-btn aegis-btn-subtle" onClick={() => setShowCreateMod(false)}>
-                      Đóng
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            <div className="aegis-card" style={{ padding: 0, overflow: "hidden" }}>
+            <div className="aegis-card users-table-card">
               <div className="table-scroll">
                 <table>
                   <thead>
@@ -1338,7 +1784,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                         const sm = userStatusMeta(meta);
                         const roleLabel =
                           meta.role === "SUPER_ADMIN"
-                            ? "Quản trị viên"
+                            ? "Quản trị cấp cao"
                             : meta.role === "ADMIN"
                               ? "Kiểm duyệt viên"
                               : "Thành viên";
@@ -1346,12 +1792,22 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                           <tr key={u.id}>
                             <td>
                               <div className="user-cell">
-                                <div className="user-av">{initials(u.displayName)}</div>
+                                <AdminUserAvatar
+                                  userId={u.id}
+                                  displayName={u.displayName}
+                                  avatarObjectKey={u.avatarObjectKey}
+                                />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 font-semibold">
                                     <span>{u.displayName}</span>
                                     {u.accountType === "MINOR" && (
-                                      <span className="aegis-badge badge-neutral">Trẻ em</span>
+                                      <span
+                                        className="aegis-badge badge-minor"
+                                        title="Tài khoản dưới 18 tuổi — Tự động bật Khiên bảo vệ chặt"
+                                      >
+                                        <ShieldCheck className="h-3 w-3 shrink-0" />
+                                        Trẻ em
+                                      </span>
                                     )}
                                   </div>
                                   <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
@@ -1364,7 +1820,11 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                               {meta.role === "USER" ? (
                                 <span style={{ color: "var(--text-secondary)" }}>{roleLabel}</span>
                               ) : (
-                                <span className="aegis-badge badge-brand">{roleLabel}</span>
+                                <span
+                                  className={`aegis-badge badge-role ${meta.role === "SUPER_ADMIN" ? "badge-superadmin" : "badge-brand"}`}
+                                >
+                                  {roleLabel}
+                                </span>
                               )}
                             </td>
                             <td>
@@ -1384,9 +1844,18 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                               <span className={`aegis-badge ${sm.cls}`}>{sm.label}</span>
                             </td>
                             <td style={{ textAlign: "right" }}>
-                              <button type="button" className="aegis-btn aegis-btn-sm" onClick={() => openManageDrawer(u)}>
-                                Quản lý
-                              </button>
+                              {u.id === user.id ? (
+                                <span
+                                  className="inline-flex items-center justify-center px-2 text-xs font-medium"
+                                  style={{ height: 30, color: "var(--text-secondary)" }}
+                                >
+                                  Bạn
+                                </span>
+                              ) : (
+                                <button type="button" className="aegis-btn aegis-btn-sm" onClick={() => openManageDrawer(u)}>
+                                  Quản lý
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1404,179 +1873,6 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                 onChange={setUserPage}
               />
             </div>
-
-            {/* Slide-over Contextual User Management Drawer */}
-            <div className={`user-drawer-backdrop ${drawerUser ? "open" : ""}`} onClick={() => setDrawerUser(null)} />
-            <aside className={`user-drawer ${drawerUser ? "open" : ""}`}>
-              {drawerUser && drawerMeta && drawerStatus && (
-                <>
-                  <div className="user-drawer-head">
-                    <div className="user-cell">
-                      <div className="user-av">{initials(drawerUser.displayName)}</div>
-                      <div>
-                        <div className="font-bold text-[15px]">{drawerUser.displayName}</div>
-                        <div className="mono text-xs" style={{ color: "var(--text-secondary)" }}>
-                          @{drawerUser.username}
-                        </div>
-                      </div>
-                    </div>
-                    <button type="button" className="icon-circle" onClick={() => setDrawerUser(null)}>
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="user-drawer-body">
-                    <div className="drawer-box">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                          Vai trò hiện tại
-                        </span>
-                        <span className="aegis-badge badge-brand">
-                          {drawerMeta.role === "SUPER_ADMIN"
-                            ? "Quản trị viên"
-                            : drawerMeta.role === "ADMIN"
-                              ? "Kiểm duyệt viên"
-                              : "Thành viên"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                          Trạng thái tuân thủ
-                        </span>
-                        <span className={`aegis-badge ${drawerStatus.cls}`}>{drawerStatus.label}</span>
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span style={{ color: "var(--text-secondary)" }}>Độ tin cậy nội bộ</span>
-                          <span className="mono font-bold" style={{ color: drawerStatus.color }}>
-                            {drawerMeta.trustScore} / 100
-                          </span>
-                        </div>
-                        <div className="trust-bar-bg w-full" style={{ height: 7 }}>
-                          <div
-                            className="trust-bar-fill"
-                            style={{ width: `${drawerMeta.trustScore}%`, background: drawerStatus.color }}
-                          />
-                        </div>
-                      </div>
-                      {drawerUser.accountType === "MINOR" && (
-                        <div
-                          className="text-[11.5px] p-2 rounded-lg"
-                          style={{ background: "var(--brand-tint)", color: "var(--brand-tint-text)" }}
-                        >
-                          Tài khoản trẻ em (&lt; 18 tuổi) — Luôn bật bộ lọc bảo vệ tối đa.
-                        </div>
-                      )}
-                    </div>
-
-                    {drawerIsBanned && drawerMeta.role !== "SUPER_ADMIN" && (
-                      <div className="drawer-box" style={{ borderColor: "#FCA5A5" }}>
-                        <div className="font-bold text-[13.5px]" style={{ color: "var(--danger)" }}>
-                          {drawerStatus.label}
-                        </div>
-                        <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                          Lý do: {drawerMeta.banReason || "Vi phạm quy định an toàn cộng đồng"}
-                        </div>
-                        <button type="button" className="aegis-btn aegis-btn-safe w-full" onClick={() => void handleUnban()}>
-                          Mở khóa tài khoản
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="drawer-box">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[13.5px]">Điều chỉnh Độ tin cậy</span>
-                        <span className="mono text-xs font-bold" style={{ color: "var(--brand)" }}>
-                          {trustInput}/100
-                        </span>
-                      </div>
-                      <div className="preset-pills">
-                        <button
-                          type="button"
-                          className={`preset-pill ${trustInput === 80 ? "active" : ""}`}
-                          onClick={() => setTrustInput(80)}
-                        >
-                          Tốt (80)
-                        </button>
-                        <button
-                          type="button"
-                          className={`preset-pill ${trustInput === 40 ? "active" : ""}`}
-                          onClick={() => setTrustInput(40)}
-                        >
-                          Giám sát (40)
-                        </button>
-                        <button
-                          type="button"
-                          className={`preset-pill ${trustInput === 15 ? "active" : ""}`}
-                          onClick={() => setTrustInput(15)}
-                        >
-                          Hạn chế (15)
-                        </button>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={trustInput}
-                        onChange={(e) => setTrustInput(Number(e.target.value))}
-                        className="aegis-range"
-                      />
-                      <label className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={liftRestriction}
-                          onChange={(e) => setLiftRestriction(e.target.checked)}
-                        />
-                        <span>Gỡ hạn chế &amp; khôi phục gửi ảnh/video</span>
-                      </label>
-                      <input
-                        className="field-input"
-                        placeholder="Lý do điều chỉnh..."
-                        value={userActionReason}
-                        onChange={(e) => setUserActionReason(e.target.value)}
-                        style={{ marginBottom: 4 }}
-                      />
-                      <button
-                        type="button"
-                        className="aegis-btn aegis-btn-primary w-full"
-                        onClick={() => void handleAdjustTrust()}
-                      >
-                        Cập nhật điểm uy tín
-                      </button>
-                    </div>
-
-                    {!drawerIsBanned && drawerMeta.role !== "SUPER_ADMIN" && (
-                      <div className="drawer-box">
-                        <div className="font-bold text-[13.5px]">Khóa tài khoản</div>
-                        <label className="field-label">Thời hạn khóa</label>
-                        <select
-                          className="field-input"
-                          value={banDuration}
-                          onChange={(e) => setBanDuration(e.target.value as "24" | "168" | "perm")}
-                          style={{ marginBottom: 4 }}
-                        >
-                          <option value="24">Tạm khóa 24 giờ</option>
-                          <option value="168">Tạm khóa 7 ngày</option>
-                          <option value="perm">Khóa vĩnh viễn</option>
-                        </select>
-                        <label className="field-label">Lý do</label>
-                        <input
-                          className="field-input"
-                          placeholder="Ví dụ: Cố tình gửi nội dung bạo lực..."
-                          value={userActionReason}
-                          onChange={(e) => setUserActionReason(e.target.value)}
-                          style={{ marginBottom: 4 }}
-                        />
-                        <button type="button" className="aegis-btn aegis-btn-danger w-full" onClick={() => void handleBan()}>
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          Khóa tài khoản
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </aside>
           </div>
         )}
 
@@ -1600,7 +1896,12 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                 onClick={() => setRetrainModalOpen(true)}
               >
                 <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-                Huấn luyện cập nhật AI
+                <span>{busy ? "Đang huấn luyện..." : "Huấn luyện cập nhật AI"}</span>
+                {!busy && isReadyToRetrain && (
+                  <span className="retrain-count-pill">
+                    {readySampleCount} mẫu
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1614,7 +1915,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                     <Cpu className="h-3.5 w-3.5" />
                   </span>
                 </div>
-                <div className="text-2xl font-bold mono">{activeModel?.versionTag ?? "v1.0.0"}</div>
+                <div className="text-2xl font-bold mono">{activeModel?.versionTag ?? "—"}</div>
                 <div className="text-xs" style={{ color: "var(--safe)" }}>
                   Đang hoạt động ổn định
                 </div>
@@ -1630,10 +1931,13 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                   </span>
                 </div>
                 <div className="text-2xl font-bold mono">
-                  {activeModel?.macroF1Score ? `${(activeModel.macroF1Score * 100).toFixed(1)}%` : "88.0%"}
+                  {activeModel?.macroF1Score != null ? `${(activeModel.macroF1Score * 100).toFixed(2)}%` : "—"}
                 </div>
-                <div className="text-xs" style={{ color: "var(--safe)" }}>
-                  Hiệu năng chuẩn sản phẩm
+                <div
+                  className="text-xs"
+                  style={{ color: activeModel?.macroF1Score != null ? "var(--safe)" : "var(--text-secondary)" }}
+                >
+                  {activeModel?.macroF1Score != null ? "Hiệu năng chuẩn sản phẩm" : "Chưa có dữ liệu"}
                 </div>
               </div>
 
@@ -1647,10 +1951,15 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                   </span>
                 </div>
                 <div className="text-2xl font-bold mono">
-                  {activeModel?.falsePositiveRate ? `${(activeModel.falsePositiveRate * 100).toFixed(2)}%` : "2.10%"}
+                  {activeFpr != null ? `${(activeFpr * 100).toFixed(2)}%` : "—"}
                 </div>
-                <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Tỷ lệ người dùng khiếu nại thấp
+                <div
+                  className="text-xs"
+                  style={{
+                    color: activeFpr != null && activeFpr >= 0.12 ? "var(--warn)" : "var(--text-secondary)"
+                  }}
+                >
+                  {fprSubtitle}
                 </div>
               </div>
 
@@ -1663,40 +1972,380 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                     <Layers className="h-3.5 w-3.5" />
                   </span>
                 </div>
-                <div className="text-2xl font-bold mono">{activeModel?.newSampleCount ?? 0} mẫu</div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-2xl font-bold mono">{readySampleCount}</span>
+                  <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                    mẫu
+                  </span>
+                </div>
                 <div
                   className="text-xs"
-                  style={{ color: (activeModel?.newSampleCount ?? 0) > 0 ? "var(--brand)" : "var(--text-secondary)" }}
+                  style={{ color: isReadyToRetrain ? "var(--safe)" : "var(--text-secondary)" }}
                 >
-                  {(activeModel?.newSampleCount ?? 0) > 0 ? "Sẵn sàng cập nhật" : "Chưa có mẫu mới từ duyệt phiếu"}
+                  {isReadyToRetrain
+                    ? "Sẵn sàng huấn luyện"
+                    : `Tối thiểu ${minRequiredSamples} mẫu để huấn luyện`}
                 </div>
+              </div>
+            </div>
+
+            <div className="aegis-card space-y-3">
+              <div>
+                <div className="font-bold">Bổ sung &amp; gán nhãn mẫu huấn luyện</div>
+                <div className="text-xs mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                  Kéo thả hoặc chọn nhiều ảnh (JPEG/PNG/WEBP, tối đa 10 MB/ảnh). Gán nhãn mặc định bên dưới hoặc chỉnh riêng từng ảnh trước khi tải lên.
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="sample-label-pills">
+                  {SAMPLE_LABEL_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`sample-label-pill ${defaultUploadLabel === opt.value ? "active" : ""}`}
+                      onClick={() => setDefaultUploadLabel(opt.value)}
+                    >
+                      <span className="sample-dot" style={{ background: opt.color }} />
+                      <span>{opt.label}</span>
+                      <span className="mono" style={{ opacity: 0.72 }}>
+                        {sampleSummary?.byLabel?.[opt.value] ?? 0}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {queuedSamples.length > 0 && (
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-sm aegis-btn-subtle"
+                    onClick={() => applyLabelToAllQueued(defaultUploadLabel)}
+                  >
+                    Áp nhãn “{defaultOptionObj.shortLabel}” cho cả {queuedSamples.length} ảnh
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={manualFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files) enqueueManualFiles(e.target.files);
+                }}
+              />
+              <div
+                role="button"
+                tabIndex={0}
+                className={`sample-dropzone ${isDropDragging ? "dragging" : ""}`}
+                onClick={() => manualFileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    manualFileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDropDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setIsDropDragging(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDropDragging(false);
+                  if (e.dataTransfer.files) enqueueManualFiles(e.dataTransfer.files);
+                }}
+              >
+                <Upload className="h-5 w-5" style={{ color: "var(--brand)" }} />
+                <div className="text-sm font-semibold">
+                  Kéo thả ảnh vào đây hoặc nhấn để chọn tệp
+                </div>
+                <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  Ảnh thêm mới sẽ mặc định gắn nhãn <strong>{defaultOptionObj.label}</strong> (bạn có thể đổi nhãn từng ảnh ngay bên dưới)
+                </div>
+              </div>
+
+              {queuedSamples.length > 0 && (
+                <>
+                  <div className="sample-preview-grid">
+                    {queuedSamples.map((item) => (
+                      <div key={item.id} className="sample-preview-card">
+                        <div className="sample-preview-thumb-wrap">
+                          <img src={item.previewUrl} alt={item.file.name} className="sample-preview-thumb" />
+                          <button
+                            type="button"
+                            className="sample-remove-btn"
+                            aria-label={`Bỏ ảnh ${item.file.name}`}
+                            disabled={uploadingSamples}
+                            onClick={() => removeQueuedSample(item.id)}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="sample-preview-name" title={item.file.name}>
+                          {item.file.name}
+                        </div>
+                        <select
+                          className="sample-label-select"
+                          aria-label={`Nhãn cho ảnh ${item.file.name}`}
+                          value={item.label}
+                          disabled={uploadingSamples}
+                          onChange={(e) => updateQueuedSampleLabel(item.id, e.target.value)}
+                        >
+                          {SAMPLE_LABEL_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="sample-upload-footer">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                        Sẵn sàng tải {queuedSamples.length} ảnh:
+                      </span>
+                      {SAMPLE_LABEL_OPTIONS.filter((opt) => (queuedLabelCounts[opt.value] ?? 0) > 0).map((opt) => (
+                        <span key={opt.value} className="aegis-badge badge-count badge-neutral">
+                          <span className="sample-dot" style={{ background: opt.color }} />
+                          {opt.shortLabel}: {queuedLabelCounts[opt.value]}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="aegis-btn aegis-btn-subtle"
+                        disabled={uploadingSamples}
+                        onClick={clearQueuedSamples}
+                      >
+                        Xóa hết
+                      </button>
+                      <button
+                        type="button"
+                        className="aegis-btn aegis-btn-primary"
+                        disabled={uploadingSamples}
+                        onClick={() => void handleUploadManualSamples()}
+                      >
+                        <Upload className={`h-4 w-4 ${uploadingSamples ? "animate-pulse" : ""}`} />
+                        {uploadingSamples ? "Đang tải lên..." : `Tải lên ${queuedSamples.length} mẫu`}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="saved-samples-divider space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-sm">
+                    Kho mẫu đang chờ học ({savedSamples.length})
+                  </div>
+                  <div className="filter-chips">
+                    <button
+                      type="button"
+                      className={`chip-btn ${savedFilter === "ALL" ? "active" : ""}`}
+                      onClick={() => setSavedFilter("ALL")}
+                    >
+                      Tất cả
+                    </button>
+                    {SAMPLE_LABEL_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`chip-btn ${savedFilter === opt.value ? "active" : ""}`}
+                        onClick={() => setSavedFilter(opt.value)}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(() => {
+                  const visibleSavedSamples =
+                    savedFilter === "ALL"
+                      ? savedSamples
+                      : savedSamples.filter((s) => s.groundTruthLabel === savedFilter);
+                  if (savedSamples.length === 0) {
+                    return (
+                      <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                        Chưa có mẫu nào trong hàng chờ. Hãy duyệt phiếu ở mục Duyệt nội dung hoặc tải ảnh lên ở trên.
+                      </div>
+                    );
+                  }
+                  if (visibleSavedSamples.length === 0) {
+                    return (
+                      <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                        Không có mẫu nào thuộc nhãn đang lọc.
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="sample-preview-grid">
+                      {visibleSavedSamples.map((s) => (
+                        <div key={s.id} className="sample-preview-card">
+                          <div className="sample-preview-thumb-wrap">
+                            {s.previewUrl ? (
+                              <img src={s.previewUrl} alt={s.groundTruthLabel} className="sample-preview-thumb" />
+                            ) : (
+                              <div
+                                className="w-full h-full flex items-center justify-center text-[11px]"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                Không có ảnh
+                              </div>
+                            )}
+                            <span className="sample-source-pill">{formatSampleSourceVi(s.sampleSource)}</span>
+                            <button
+                              type="button"
+                              className="sample-remove-btn"
+                              aria-label="Gỡ mẫu khỏi hàng chờ"
+                              disabled={sampleMutatingId === s.id}
+                              onClick={() => void handleDeleteSavedSample(s.id)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div
+                            className="flex items-center justify-between gap-1 text-[11px]"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            <span>{relativeTimeVi(s.createdAt)}</span>
+                            <span className="mono">×{Number(s.sampleWeight).toFixed(1)}</span>
+                          </div>
+                          <select
+                            className="sample-label-select"
+                            aria-label="Đổi nhãn mẫu huấn luyện"
+                            value={s.groundTruthLabel}
+                            disabled={sampleMutatingId === s.id}
+                            onChange={(e) => void handleUpdateSavedSampleLabel(s.id, e.target.value)}
+                          >
+                            {SAMPLE_LABEL_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
             <div className="split-2">
               <div className="aegis-card flex flex-col justify-between">
-                <div className="font-bold mb-3">Độ chính xác qua các phiên bản</div>
-                <div className="h-52 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 18, right: 12, left: 0, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                      <XAxis dataKey="version" fontSize={12} />
-                      <YAxis domain={[0, 100]} fontSize={12} />
-                      <Tooltip />
-                      <Bar dataKey="macroF1" name="Macro F1 (%)" fill="#2563EB" radius={[6, 6, 0, 0]} maxBarSize={52} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+                  <div className="font-bold">Hiệu năng mô hình</div>
+                  <div className="card-seg-tabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={perfView === "f1"}
+                      className={`card-seg-tab ${perfView === "f1" ? "active" : ""}`}
+                      onClick={() => setPerfView("f1")}
+                    >
+                      Biểu đồ F1
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={perfView === "cm"}
+                      className={`card-seg-tab ${perfView === "cm" ? "active" : ""}`}
+                      onClick={() => setPerfView("cm")}
+                    >
+                      Ma trận nhầm lẫn
+                    </button>
+                  </div>
                 </div>
+
+                {perfView === "f1" ? (
+                  <div className="h-52 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData} margin={{ top: 18, right: 12, left: 0, bottom: 4 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                        <XAxis dataKey="version" fontSize={12} />
+                        <YAxis domain={[0, 100]} fontSize={12} />
+                        <Tooltip formatter={(val: number) => [`${val.toFixed(2)}%`, "Macro-F1"]} />
+                        <Bar dataKey="macroF1" name="Macro F1 (%)" fill="#2563EB" radius={[6, 6, 0, 0]} maxBarSize={52} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : activeConfusionMatrix ? (
+                  <div className="flex flex-col gap-2">
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="cm-table">
+                        <thead>
+                          <tr>
+                            <th className="cm-row-head">Thật \ Dự đoán</th>
+                            {activeConfusionMatrix.labels.map((lbl) => {
+                              const opt = SAMPLE_LABEL_OPTIONS.find((o) => o.value === lbl);
+                              return <th key={lbl}>{opt?.shortLabel ?? VI_CLASS_LABEL[lbl] ?? lbl}</th>;
+                            })}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeConfusionMatrix.matrix.map((row, rIdx) => {
+                            const rowSum = row.reduce((sum, v) => sum + v, 0) || 1;
+                            const rowLabel = activeConfusionMatrix.labels[rIdx] ?? `C${rIdx}`;
+                            const rowOpt = SAMPLE_LABEL_OPTIONS.find((o) => o.value === rowLabel);
+                            return (
+                              <tr key={rowLabel}>
+                                <th className="cm-row-head">{rowOpt?.shortLabel ?? VI_CLASS_LABEL[rowLabel] ?? rowLabel}</th>
+                                {row.map((val, cIdx) => {
+                                  const ratio = val / rowSum;
+                                  const isDiag = rIdx === cIdx;
+                                  const bg = isDiag
+                                    ? `rgba(22, 163, 74, ${Math.min(0.42, Math.max(0.14, ratio * 0.42)).toFixed(2)})`
+                                    : val > 0
+                                      ? `rgba(220, 38, 38, ${Math.min(0.32, Math.max(0.08, ratio * 1.4)).toFixed(2)})`
+                                      : "var(--surface)";
+                                  return (
+                                    <td
+                                      key={`${rIdx}-${cIdx}`}
+                                      className="cm-cell mono"
+                                      style={{ background: bg }}
+                                      title={`${rowLabel} → ${activeConfusionMatrix.labels[cIdx]}: ${val} ảnh (${(ratio * 100).toFixed(1)}%)`}
+                                    >
+                                      {val}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      Hàng: Nhãn thật · Cột: AI dự đoán (tập Golden Test) · Bản {activeModel?.versionTag ?? "—"}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="h-52 flex items-center justify-center text-xs rounded-lg"
+                    style={{ background: "var(--surface)", color: "var(--text-secondary)" }}
+                  >
+                    Chưa có ma trận nhầm lẫn cho phiên bản hiện tại.
+                  </div>
+                )}
               </div>
 
               <div className="aegis-card flex flex-col" style={{ padding: 0, overflow: "hidden" }}>
                 <div className="px-4 py-3 font-bold border-b">Lịch sử phiên bản</div>
-                <div className="table-scroll flex-1">
+                <div className="table-scroll compact-table flex-1">
                   <table>
                     <thead>
                       <tr>
                         <th>Phiên bản</th>
-                        <th>Độ chính xác</th>
+                        <th>F1</th>
                         <th>Tốc độ</th>
                         <th>Trạng thái</th>
                         <th style={{ textAlign: "right" }}>Thao tác</th>
@@ -1711,8 +2360,8 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                               {relativeTimeVi(m.createdAt)} · +{m.newSampleCount} mẫu
                             </div>
                           </td>
-                          <td className="mono">{m.macroF1Score ? `${(m.macroF1Score * 100).toFixed(1)}%` : "-"}</td>
-                          <td className="mono">{m.avgLatencyMs ? `${m.avgLatencyMs}ms` : "-"}</td>
+                          <td className="mono">{m.macroF1Score != null ? `${(m.macroF1Score * 100).toFixed(2)}%` : "-"}</td>
+                          <td className="mono">{m.avgLatencyMs != null ? `${m.avgLatencyMs}ms` : "-"}</td>
                           <td>
                             <span className={`aegis-badge ${m.isActive ? "badge-safe" : "badge-neutral"}`}>
                               {m.isActive ? "Đang dùng" : m.deployStatus === "ROLLED_BACK" ? "Bản cũ" : m.deployStatus}
@@ -1721,7 +2370,7 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                           <td style={{ textAlign: "right" }}>
                             {m.isActive ? (
                               <span
-                                className="inline-flex items-center justify-center px-2.5 text-xs font-medium"
+                                className="inline-flex items-center justify-center px-2 text-xs font-medium"
                                 style={{ height: 30, color: "var(--text-secondary)" }}
                               >
                                 Mặc định
@@ -2021,34 +2670,56 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       {/* Confirm Modal: Huấn luyện cập nhật AI */}
       {retrainModalOpen && (
         <div className="confirm-modal-backdrop" onClick={() => !busy && setRetrainModalOpen(false)}>
-          <div className="confirm-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-base">Huấn luyện cập nhật mô hình AI</h3>
-              <button type="button" className="icon-circle" onClick={() => setRetrainModalOpen(false)}>
+          <div className="confirm-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="confirm-header">
+              <div className="confirm-header-main">
+                <span className="confirm-icon-badge brand">
+                  <RefreshCw className={`h-5 w-5 ${busy ? "animate-spin" : ""}`} />
+                </span>
+                <h3 className="confirm-title">Cập nhật mô hình AI</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={busy}
+                aria-label="Đóng"
+                onClick={() => setRetrainModalOpen(false)}
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Hệ thống sẽ lấy các mẫu kiểm duyệt đã xác nhận (hiện có{" "}
-              <strong style={{ color: "var(--text-primary)" }}>{activeModel?.newSampleCount ?? 0} mẫu mới</strong>) để
-              tinh chỉnh mô hình và đánh giá lại trước khi phát hành.
-            </p>
-            {(activeModel?.newSampleCount ?? 0) === 0 && (
-              <div className="rounded-xl p-2.5 text-xs" style={{ background: "var(--warn-bg)", color: "var(--warn)" }}>
-                Hiện chưa có mẫu mới trong hàng đợi; hãy duyệt thêm phiếu ở tab Duyệt nội dung để đạt chất lượng tốt nhất.
+            <div className="confirm-body">
+              <p className="confirm-desc">
+                Hệ thống sẽ dùng{" "}
+                <strong>
+                  {readySampleCount} mẫu chờ học
+                </strong>{" "}
+                (từ duyệt phiếu: {reviewSourceCount}, tải thủ công: {manualSourceCount}) kết hợp Experience Replay để
+                tinh chỉnh lớp phân loại và kiểm định trên tập Golden Test trước khi phát hành.
+              </p>
+              {!isReadyToRetrain && (
+                <p
+                  className="confirm-note"
+                  style={{ background: "var(--warn-bg)", color: "var(--warn)", borderColor: "transparent" }}
+                >
+                  Cần tối thiểu {minRequiredSamples} mẫu chờ học để huấn luyện (còn thiếu{" "}
+                  {minRequiredSamples - readySampleCount} mẫu). Hãy duyệt thêm phiếu ở mục Duyệt nội dung hoặc tải thêm
+                  ảnh mẫu ở bảng trên.
+                </p>
+              )}
+              <div>
+                <label className="field-label">Tên phiên bản mới (tùy chọn)</label>
+                <input
+                  className="field-input"
+                  placeholder="Để trống để tự tăng (vd: v1.1.0)"
+                  value={retrainTag}
+                  onChange={(e) => setRetrainTag(e.target.value)}
+                  style={{ marginBottom: 0 }}
+                />
               </div>
-            )}
-            <div>
-              <label className="field-label">Tên phiên bản mới (tùy chọn)</label>
-              <input
-                className="field-input"
-                placeholder="Để trống để tự tăng (vd: v1.1.0)"
-                value={retrainTag}
-                onChange={(e) => setRetrainTag(e.target.value)}
-                style={{ marginBottom: 0 }}
-              />
             </div>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="confirm-footer">
               <button
                 type="button"
                 className="aegis-btn aegis-btn-subtle"
@@ -2060,11 +2731,11 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
               <button
                 type="button"
                 className="aegis-btn aegis-btn-primary"
-                disabled={busy}
+                disabled={busy || !isReadyToRetrain}
                 onClick={() => void handleRetrainConfirm()}
               >
                 <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-                {busy ? "Đang huấn luyện..." : "Bắt đầu huấn luyện"}
+                {busy ? "Đang huấn luyện & kiểm định..." : "Bắt đầu huấn luyện"}
               </button>
             </div>
           </div>
@@ -2074,21 +2745,35 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
       {/* Confirm Modal: Khôi phục phiên bản */}
       {rollbackTarget && (
         <div className="confirm-modal-backdrop" onClick={() => !busy && setRollbackTarget(null)}>
-          <div className="confirm-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-base">Xác nhận khôi phục mô hình</h3>
-              <button type="button" className="icon-circle" onClick={() => setRollbackTarget(null)}>
+          <div className="confirm-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="confirm-header">
+              <div className="confirm-header-main">
+                <span className="confirm-icon-badge brand">
+                  <RotateCcw className="h-5 w-5" />
+                </span>
+                <h3 className="confirm-title">Khôi phục phiên bản mô hình?</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={busy}
+                aria-label="Đóng"
+                onClick={() => setRollbackTarget(null)}
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-              Bạn có chắc chắn muốn chuyển toàn bộ luồng kiểm duyệt về phiên bản{" "}
-              <strong className="mono" style={{ color: "var(--text-primary)" }}>
-                {rollbackTarget.versionTag}
-              </strong>
-              ? Thao tác này có hiệu lực ngay lập tức.
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="confirm-body">
+              <p className="confirm-desc">
+                Bạn muốn đưa toàn bộ hệ thống kiểm duyệt về phiên bản{" "}
+                <strong className="mono">{rollbackTarget.versionTag}</strong>?
+              </p>
+              <p className="confirm-note">
+                Thay đổi sẽ có hiệu lực ngay lập tức đối với mọi ảnh và video gửi mới.
+              </p>
+            </div>
+            <div className="confirm-footer">
               <button
                 type="button"
                 className="aegis-btn aegis-btn-subtle"
@@ -2104,10 +2789,392 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                 onClick={() => void handleRollbackConfirm()}
               >
                 <RotateCcw className="h-4 w-4" />
-                {busy ? "Đang khôi phục..." : "Xác nhận khôi phục"}
+                {busy ? "Đang khôi phục..." : "Khôi phục phiên bản"}
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal: Quản lý người dùng (2 tab gọn, căn giữa màn hình) */}
+      {drawerUser && drawerMeta && drawerStatus && (
+        <div className="confirm-modal-backdrop" onClick={() => !userActionBusy && setDrawerUser(null)}>
+          <div
+            className="confirm-modal-card user-modal-card"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="confirm-header">
+              <div className="user-cell min-w-0">
+                <AdminUserAvatar
+                  userId={drawerUser.id}
+                  displayName={drawerUser.displayName}
+                  avatarObjectKey={drawerUser.avatarObjectKey}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-bold text-[15px]">
+                    <span className="truncate">{drawerUser.displayName}</span>
+                    {drawerUser.accountType === "MINOR" && (
+                      <span
+                        className="aegis-badge badge-minor"
+                        title="Tài khoản dưới 18 tuổi — Tự động bật Khiên bảo vệ chặt"
+                      >
+                        <ShieldCheck className="h-3 w-3 shrink-0" />
+                        Trẻ em
+                      </span>
+                    )}
+                  </div>
+                  <div className="mono text-xs" style={{ color: "var(--text-secondary)" }}>
+                    @{drawerUser.username}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={userActionBusy}
+                aria-label="Đóng"
+                onClick={() => setDrawerUser(null)}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="confirm-body">
+              <div className="user-modal-summary">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`aegis-badge badge-role ${
+                        drawerMeta.role === "SUPER_ADMIN"
+                          ? "badge-superadmin"
+                          : drawerMeta.role === "ADMIN"
+                            ? "badge-brand"
+                            : "badge-neutral"
+                      }`}
+                    >
+                      {drawerMeta.role === "SUPER_ADMIN"
+                        ? "Quản trị cấp cao"
+                        : drawerMeta.role === "ADMIN"
+                          ? "Kiểm duyệt viên"
+                          : "Thành viên"}
+                    </span>
+                    <span className={`aegis-badge ${drawerStatus.cls}`}>{drawerStatus.label}</span>
+                  </div>
+                  <span className="mono text-xs font-bold" style={{ color: drawerStatus.color }}>
+                    {drawerMeta.trustScore} / 100
+                  </span>
+                </div>
+                <div className="trust-bar-bg w-full" style={{ height: 6 }}>
+                  <div
+                    className="trust-bar-fill"
+                    style={{ width: `${drawerMeta.trustScore}%`, background: drawerStatus.color }}
+                  />
+                </div>
+                {drawerUser.accountType === "MINOR" && (
+                  <div className="text-[11.5px]" style={{ color: "#0F766E" }}>
+                    Tài khoản dưới 18 tuổi — hệ thống luôn bật chế độ bảo vệ tối đa.
+                  </div>
+                )}
+              </div>
+
+              {drawerMeta.role !== "SUPER_ADMIN" && (
+                <div className="modal-tab-bar" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={userModalTab === "trust"}
+                    className={`modal-tab-btn ${userModalTab === "trust" ? "active" : ""}`}
+                    onClick={() => setUserModalTab("trust")}
+                  >
+                    Độ tin cậy
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={userModalTab === "ban"}
+                    className={`modal-tab-btn danger ${userModalTab === "ban" ? "active" : ""}`}
+                    onClick={() => setUserModalTab("ban")}
+                  >
+                    {drawerIsBanned ? "Mở khóa tài khoản" : "Khóa tài khoản"}
+                  </button>
+                </div>
+              )}
+
+              {userModalTab === "trust" || drawerMeta.role === "SUPER_ADMIN" ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+                      Mức điểm điều chỉnh nhanh
+                    </span>
+                    <span className="mono text-xs font-bold" style={{ color: "var(--brand)" }}>
+                      {trustInput}/100
+                    </span>
+                  </div>
+                  <div className="preset-pills">
+                    <button
+                      type="button"
+                      className={`preset-pill ${trustInput === 80 ? "active" : ""}`}
+                      onClick={() => setTrustInput(80)}
+                    >
+                      Tốt (80)
+                    </button>
+                    <button
+                      type="button"
+                      className={`preset-pill ${trustInput === 40 ? "active" : ""}`}
+                      onClick={() => setTrustInput(40)}
+                    >
+                      Giám sát (40)
+                    </button>
+                    <button
+                      type="button"
+                      className={`preset-pill ${trustInput === 15 ? "active" : ""}`}
+                      onClick={() => setTrustInput(15)}
+                    >
+                      Hạn chế (15)
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={trustInput}
+                    onChange={(e) => setTrustInput(Number(e.target.value))}
+                    className="aegis-range"
+                  />
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={liftRestriction}
+                      onChange={(e) => setLiftRestriction(e.target.checked)}
+                    />
+                    <span>Gỡ hạn chế &amp; khôi phục gửi ảnh/video</span>
+                  </label>
+                  <div>
+                    <label className="field-label">Lý do điều chỉnh</label>
+                    <input
+                      className="field-input"
+                      placeholder="Nhập lý do (tùy chọn)..."
+                      value={trustReason}
+                      onChange={(e) => setTrustReason(e.target.value)}
+                      style={{ marginBottom: 0 }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-primary w-full"
+                    disabled={userActionBusy}
+                    onClick={() => void handleAdjustTrust()}
+                  >
+                    {userActionBusy ? "Đang cập nhật..." : "Cập nhật điểm uy tín"}
+                  </button>
+                </div>
+              ) : drawerIsBanned ? (
+                <div className="space-y-3">
+                  <div
+                    className="p-3 rounded-xl text-xs space-y-1"
+                    style={{ background: "var(--danger-bg)", color: "var(--danger)" }}
+                  >
+                    <div className="font-bold">{drawerStatus.label}</div>
+                    <div>Lý do: {drawerMeta.banReason || "Vi phạm quy định an toàn cộng đồng"}</div>
+                  </div>
+                  <div>
+                    <label className="field-label">Ghi chú mở khóa</label>
+                    <input
+                      className="field-input"
+                      placeholder="Ví dụ: Đã xác minh nhầm lẫn..."
+                      value={banReasonInput}
+                      onChange={(e) => setBanReasonInput(e.target.value)}
+                      style={{ marginBottom: 0 }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-safe w-full"
+                    disabled={userActionBusy}
+                    onClick={() => void handleUnban()}
+                  >
+                    {userActionBusy ? "Đang xử lý..." : "Mở khóa tài khoản"}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label className="field-label">Thời hạn khóa</label>
+                    <div className="duration-pills">
+                      {(
+                        [
+                          ["24", "24 giờ"],
+                          ["168", "7 ngày"],
+                          ["perm", "Vĩnh viễn"]
+                        ] as const
+                      ).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`duration-pill ${banDuration === val ? "active" : ""}`}
+                          onClick={() => setBanDuration(val)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="field-label">Lý do khóa</label>
+                    <input
+                      className="field-input"
+                      placeholder="Ví dụ: Cố tình gửi nội dung bạo lực..."
+                      value={banReasonInput}
+                      onChange={(e) => setBanReasonInput(e.target.value)}
+                      style={{ marginBottom: 0 }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="aegis-btn aegis-btn-danger w-full"
+                    disabled={userActionBusy}
+                    onClick={() => void handleBan()}
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {userActionBusy ? "Đang xử lý..." : "Khóa tài khoản"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Tạo tài khoản Kiểm duyệt viên (chỉ SUPER_ADMIN) */}
+      {isSuperAdmin && showCreateMod && (
+        <div className="confirm-modal-backdrop" onClick={() => !userActionBusy && setShowCreateMod(false)}>
+          <form
+            className="confirm-modal-card user-modal-card"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleCreateAdmin(e)}
+          >
+            <div className="confirm-header">
+              <div className="confirm-header-main">
+                <span className="confirm-icon-badge brand">
+                  <UserPlus className="h-5 w-5" />
+                </span>
+                <h3 className="confirm-title">Tạo tài khoản Kiểm duyệt viên</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-circle shrink-0"
+                style={{ width: 32, height: 32 }}
+                disabled={userActionBusy}
+                aria-label="Đóng"
+                onClick={() => setShowCreateMod(false)}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="confirm-body">
+              <div>
+                <label className="field-label">Tên hiển thị (tùy chọn)</label>
+                <input
+                  className="field-input"
+                  placeholder="vd: Nguyễn Văn A"
+                  value={newAdminDisplayName}
+                  onChange={(e) => setNewAdminDisplayName(e.target.value)}
+                  style={{ marginBottom: 0 }}
+                />
+              </div>
+              <div>
+                <label className="field-label">Tên đăng nhập (username)</label>
+                <input
+                  className="field-input"
+                  placeholder="vd: mod_02"
+                  value={newAdminUsername}
+                  onChange={(e) => setNewAdminUsername(e.target.value)}
+                  required
+                  style={{ marginBottom: 0 }}
+                />
+              </div>
+              <div>
+                <label className="field-label">Email</label>
+                <input
+                  className="field-input"
+                  type="email"
+                  placeholder="vd: mod02@aegischat.vn"
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  required
+                  style={{ marginBottom: 0 }}
+                />
+              </div>
+              <div>
+                <label className="field-label">Mật khẩu</label>
+                <input
+                  className="field-input"
+                  type="password"
+                  placeholder="Tối thiểu 6 ký tự"
+                  minLength={6}
+                  value={newAdminPassword}
+                  onChange={(e) => setNewAdminPassword(e.target.value)}
+                  required
+                  style={{ marginBottom: 0 }}
+                />
+              </div>
+              <p className="confirm-note">
+                Tài khoản mới có vai trò <strong>Kiểm duyệt viên (ADMIN)</strong>, được phép duyệt phiếu nội dung và
+                quản lý thành viên.
+              </p>
+            </div>
+            <div className="confirm-footer">
+              <button
+                type="button"
+                className="aegis-btn aegis-btn-subtle"
+                disabled={userActionBusy}
+                onClick={() => setShowCreateMod(false)}
+              >
+                Hủy
+              </button>
+              <button type="submit" className="aegis-btn aegis-btn-primary" disabled={userActionBusy}>
+                <UserPlus className="h-4 w-4" />
+                {userActionBusy ? "Đang tạo..." : "Tạo tài khoản"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Lightbox phóng to ảnh đối sánh */}
+      {lightboxImage && (
+        <div
+          className="admin-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-4 w-full max-w-5xl text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="font-semibold text-sm">{lightboxImage.title}</span>
+            <button
+              type="button"
+              className="icon-circle"
+              style={{ background: "rgba(255,255,255,0.16)", color: "#FFFFFF" }}
+              aria-label="Đóng ảnh phóng to"
+              onClick={() => setLightboxImage(null)}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <img
+            src={lightboxImage.url}
+            alt={lightboxImage.title}
+            className="admin-lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
 

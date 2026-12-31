@@ -53,6 +53,15 @@ public class AdminTicketController {
         return ResponseEntity.ok(ticketService.claimTicket(id, claims.userId()));
     }
 
+    /** Hủy nhận xử lý (hoặc SuperAdmin thu hồi) để đưa phiếu trở lại hàng chờ PENDING. */
+    @PostMapping("/{id}/unclaim")
+    public ResponseEntity<ModerationTicketDto> unclaim(
+            @AuthenticationPrincipal JwtClaims claims,
+            @PathVariable UUID id
+    ) {
+        return ResponseEntity.ok(ticketService.unclaimTicket(id, claims.userId(), claims.role()));
+    }
+
     /** Chốt kết quả duyệt phiếu và đồng bộ sang MongoDB + TrustScore. */
     @PostMapping("/{id}/resolve")
     public ResponseEntity<ModerationTicketDto> resolve(

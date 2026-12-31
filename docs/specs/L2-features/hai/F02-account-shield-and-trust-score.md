@@ -40,6 +40,7 @@ Triển khai cơ chế bảo vệ kép chuẩn Messenger:
 
 ## 4. Edge Cases
 - `trust_score` luôn bị chặn trong `[0, 100]` (`Math.max(0, Math.min(100, score))`).
+- **`trust_score` là chỉ số nội bộ:** con số cụ thể (`0–100`) chỉ hiển thị trên Admin Portal (`ADMIN` / `SUPER_ADMIN`); phía người dùng (`USER`) chỉ hiển thị **Trạng thái tài khoản** thân thiện (`Tốt` / `Lưu ý`) để tránh người xấu dò ngưỡng vi phạm.
 - Nếu user có `trust_score < 50`: khi upload ảnh/video, Backend **không** phát `NEW_MESSAGE_PENDING` sang phòng (chỉ trả `202` cho sender) và ép kết quả nghi ngờ thành `PREMOD_HOLD` tạo ticket cho `ADMIN`.
 - Hết hạn `media_restricted_until` và user được Admin cộng điểm lên `>= 20` → tự mở lại quyền gửi media.
 

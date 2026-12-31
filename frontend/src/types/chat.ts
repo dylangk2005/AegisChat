@@ -1,7 +1,7 @@
 export type AccountType = "ADULT" | "MINOR";
 export type Role = "USER" | "ADMIN" | "SUPER_ADMIN";
 export type PersonalShield = "ON" | "OFF" | "LOCKED_STRICT";
-export type AccountStatus = "GOOD" | "MONITORED" | "MEDIA_RESTRICTED" | "TEMP_BANNED" | "BANNED";
+export type AccountStatus = "GOOD" | "WARNED" | "MONITORED" | "MEDIA_RESTRICTED" | "TEMP_BANNED" | "BANNED";
 export type RoomType = "DIRECT" | "GROUP";
 export type FolderStatus = "INBOX" | "REQUEST" | "ARCHIVED" | "RESTRICTED";
 
@@ -9,6 +9,8 @@ export interface UserProfile {
   id: string;
   username: string;
   displayName: string;
+  email?: string | null;
+  dateOfBirth?: string | null;
   avatarObjectKey?: string | null;
   accountType: AccountType;
   role: Role;
@@ -39,7 +41,9 @@ export interface UserSearchItem {
   id: string;
   username: string;
   displayName: string;
+  avatarObjectKey?: string | null;
   accountType: AccountType;
+  allowStrangerMessages?: boolean;
 }
 
 export interface FriendshipItem {
@@ -51,6 +55,12 @@ export interface FriendshipItem {
   updatedAt: string;
 }
 
+export interface GroupMemberAvatar {
+  userId: string;
+  displayName: string;
+  avatarObjectKey?: string | null;
+}
+
 export interface ChatRoom {
   id: string;
   roomType: RoomType;
@@ -60,5 +70,36 @@ export interface ChatRoom {
   createdBy: string;
   createdAt?: string | null;
   lastMessageAt?: string | null;
+  lastMessagePreview?: string | null;
+  lastMessageSenderId?: string | null;
+  lastMessageSenderName?: string | null;
+  lastMessageType?: "TEXT" | "IMAGE" | "VIDEO" | "SYSTEM_NOTICE" | null;
+  lastMessageStatus?: string | null;
+  peerMaxDeliveredAt?: string | null;
+  peerMaxReadAt?: string | null;
+  isMuted?: boolean;
+  pinnedAt?: string | null;
+  unreadCount?: number;
+  markedUnread?: boolean;
+  memberCount?: number;
+  memberPreviews?: GroupMemberAvatar[];
   peerUserId?: string | null;
+}
+
+export interface RoomMemberProfile {
+  userId: string;
+  username: string;
+  displayName: string;
+  nickname?: string | null;
+  avatarObjectKey?: string | null;
+  memberRole: "OWNER" | "MEMBER";
+  joinedAt?: string | null;
+  lastDeliveredAt?: string | null;
+  lastReadAt?: string | null;
+}
+
+export interface PresenceStatus {
+  userId: string;
+  online: boolean;
+  lastSeenAt?: string | null;
 }

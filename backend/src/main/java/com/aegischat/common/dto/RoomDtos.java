@@ -3,10 +3,13 @@ package com.aegischat.common.dto;
 import com.aegischat.common.enums.FolderStatus;
 import com.aegischat.common.enums.FriendshipStatus;
 import com.aegischat.common.enums.MemberRole;
+import com.aegischat.common.enums.MessageType;
+import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.enums.TrustLogStatus;
 import com.aegischat.common.enums.TrustReasonType;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -16,6 +19,12 @@ public final class RoomDtos {
 
     private RoomDtos() {}
 
+    public record GroupMemberAvatarDto(
+            UUID userId,
+            String displayName,
+            String avatarObjectKey
+    ) {}
+
     public record ChatRoomDto(
             UUID id,
             String name,
@@ -24,7 +33,21 @@ public final class RoomDtos {
             String themeColor,
             UUID createdBy,
             Instant createdAt,
-            UUID peerUserId
+            UUID peerUserId,
+            String lastMessagePreview,
+            Instant lastMessageAt,
+            UUID lastMessageSenderId,
+            String lastMessageSenderName,
+            MessageType lastMessageType,
+            ModerationStatus lastMessageStatus,
+            Instant peerMaxDeliveredAt,
+            Instant peerMaxReadAt,
+            boolean isMuted,
+            Instant pinnedAt,
+            int unreadCount,
+            boolean markedUnread,
+            int memberCount,
+            List<GroupMemberAvatarDto> memberPreviews
     ) {}
 
     public record RoomMemberDto(
@@ -35,7 +58,21 @@ public final class RoomDtos {
             String nickname,
             FolderStatus folderStatus,
             boolean isMuted,
-            Instant joinedAt
+            Instant joinedAt,
+            Instant pinnedAt,
+            boolean markedUnread
+    ) {}
+
+    public record RoomMemberProfileDto(
+            UUID userId,
+            String username,
+            String displayName,
+            String nickname,
+            String avatarObjectKey,
+            MemberRole memberRole,
+            Instant joinedAt,
+            Instant lastDeliveredAt,
+            Instant lastReadAt
     ) {}
 
     public record FriendshipDto(

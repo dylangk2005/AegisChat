@@ -3,23 +3,6 @@
   "vhosts": [
     { "name": "/" }
   ],
-  "users": [
-    {
-      "name": "aegis_rmq",
-      "password_hash": "z4OuUekdMAXCw2RdZGOjHRQjJGUxk0JZqXsasQrej1zOmiIq",
-      "hashing_algorithm": "rabbit_password_hashing_sha256",
-      "tags": ["administrator"]
-    }
-  ],
-  "permissions": [
-    {
-      "user": "aegis_rmq",
-      "vhost": "/",
-      "configure": ".*",
-      "write": ".*",
-      "read": ".*"
-    }
-  ],
   "exchanges": [
     {
       "name": "aegis.mod.exchange",

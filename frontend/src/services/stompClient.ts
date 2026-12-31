@@ -26,18 +26,20 @@ class AegisStompService {
       return;
     }
 
-    this.client = new Client({
+    const client = new Client({
       webSocketFactory: () => new SockJS("/ws"),
-      connectHeaders: {
-        Authorization: `Bearer ${token}`
-      },
       reconnectDelay: 3000,
+      beforeConnect: () => {
+        const latest = apiStorage.getAccessToken();
+        client.connectHeaders = latest ? { Authorization: `Bearer ${latest}` } : {};
+      },
       onConnect: () => {
         const cbs = this.pendingCallbacks.splice(0, this.pendingCallbacks.length);
         cbs.forEach((cb) => cb());
       }
     });
-    this.client.activate();
+    this.client = client;
+    client.activate();
   }
 
   disconnect(): void {
@@ -84,7 +86,23 @@ class AegisStompService {
     if (!this.client?.connected) return;
     this.client.publish({
       destination: "/app/chat.typing",
-      body: JSON.stringify({ roomId, isTyping })
+      body: JSON.stringify({ roomId, typing: isTyping })
+    });
+  }
+
+  sendDelivered(roomId: string): void {
+    if (!this.client?.connected) return;
+    this.client.publish({
+      destination: "/app/chat.delivered",
+      body: JSON.stringify({ roomId })
+    });
+  }
+
+  sendRead(roomId: string): void {
+    if (!this.client?.connected) return;
+    this.client.publish({
+      destination: "/app/chat.read",
+      body: JSON.stringify({ roomId })
     });
   }
 }

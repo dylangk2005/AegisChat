@@ -114,6 +114,7 @@ class RetrainRequest(BaseModel):
 
     targetVersionTag: str
     samples: list[RetrainSampleInput]
+    baselineF1: float | None = None
 
 
 class RetrainMetrics(BaseModel):
@@ -173,3 +174,15 @@ class HealthResponse(BaseModel):
     rabbitmq: str
     redis: str
     minio: str
+
+
+class SyncImageModerationResponse(BaseModel):
+    """Synchronous moderation decision returned by ``POST /internal/v1/moderate/image`` (e.g., avatars)."""
+
+    action: ModerationAction
+    predictedClass: ModerationClass
+    dominantViolationClass: ViolationClass | None = None
+    violationScore: float
+    probs: ClassProbabilities
+    modelVersion: str
+    latencyMs: float

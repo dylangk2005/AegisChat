@@ -2,55 +2,114 @@
  * Lớp giao tiếp HTTP tập trung tới Backend Spring Boot (cổng 8088).
  * Tự động đọc Access JWT từ localStorage, gắn header Authorization và chuẩn hóa lỗi qua {@link ApiError}.
  */
-import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, RegisterResponse, UserProfile, UserSearchItem } from "@/types/chat";
+import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, PresenceStatus, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
-import type { AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
+import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem, TrainingSampleItem, TrainingSamplesSummary } from "@/types/admin";
 
-const ACCESS_TOKEN_KEY = "aegis_access_token";
-const REFRESH_TOKEN_KEY = "aegis_refresh_token";
-const USER_PROFILE_KEY = "aegis_user_profile";
+const LEGACY_ACCESS_TOKEN_KEY = "aegis_access_token";
+const LEGACY_REFRESH_TOKEN_KEY = "aegis_refresh_token";
+const LEGACY_USER_PROFILE_KEY = "aegis_user_profile";
+
+// [SECURITY] Dọn sạch token cũ từng lưu trong localStorage; từ nay Access Token chỉ nằm trong RAM
+// và Refresh Token nằm trong HttpOnly Cookie do Backend quản lý.
+try {
+  localStorage.removeItem(LEGACY_ACCESS_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_USER_PROFILE_KEY);
+} catch {
+  // ignore storage errors in restricted environments
+}
+
+let inMemoryAccessToken: string | null = null;
+let inMemoryUser: UserProfile | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+let inFlightRefresh: Promise<AuthResponse | null> | null = null;
 
 export const apiStorage = {
-  getAccessToken: (): string | null => localStorage.getItem(ACCESS_TOKEN_KEY),
-  getRefreshToken: (): string | null => localStorage.getItem(REFRESH_TOKEN_KEY),
-  getUser: (): UserProfile | null => {
-    const raw = localStorage.getItem(USER_PROFILE_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as UserProfile;
-    } catch {
-      return null;
-    }
-  },
+  getAccessToken: (): string | null => inMemoryAccessToken,
+  getRefreshToken: (): string | null => null,
+  getUser: (): UserProfile | null => inMemoryUser,
   setSession: (auth: AuthResponse): void => {
-    localStorage.setItem(ACCESS_TOKEN_KEY, auth.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken);
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(auth.userProfile));
+    inMemoryAccessToken = auth.accessToken || null;
+    inMemoryUser = auth.userProfile;
   },
   setUser: (user: UserProfile): void => {
-    localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(user));
+    inMemoryUser = user;
+  },
+  setOnSessionExpired: (cb: (() => void) | null): void => {
+    sessionExpiredHandler = cb;
   },
   clear: (): void => {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-    localStorage.removeItem(USER_PROFILE_KEY);
+    inMemoryAccessToken = null;
+    inMemoryUser = null;
   }
 };
 
+export function getUserAvatarUrl(userId?: string | null, avatarObjectKey?: string | null): string | null {
+  if (!userId || !avatarObjectKey) return null;
+  return `/api/v1/users/${userId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`;
+}
+
+export function getRoomAvatarUrl(roomId?: string | null, avatarObjectKey?: string | null): string | null {
+  if (!roomId || !avatarObjectKey) return null;
+  return `/api/v1/rooms/${roomId}/avatar?v=${encodeURIComponent(avatarObjectKey)}`;
+}
+
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code: string;
+  numericCode?: number;
+  traceId?: string;
+  details?: Record<string, unknown>;
+  constructor(
+    status: number,
+    message: string,
+    code = "SYSTEM_INTERNAL_ERROR",
+    numericCode?: number,
+    traceId?: string,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.numericCode = numericCode;
+    this.traceId = traceId;
+    this.details = details;
   }
 }
 
 /**
- * Wrapper gọi API REST chuẩn hóa header JWT và xử lý lỗi HTTP thành {@link ApiError}.
- * @param path Đường dẫn API tương đối (được Vite proxy sang /api/v1/...)
+ * Gọi single-flight `/api/v1/auth/refresh` dựa trên HttpOnly Cookie để khôi phục/xoay vòng Access Token trong RAM.
  */
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  // [Bước 1] Nạp Bearer token và giữ nguyên multipart boundary nếu body là FormData
+async function performRefresh(): Promise<AuthResponse | null> {
+  if (inFlightRefresh) return inFlightRefresh;
+  inFlightRefresh = (async () => {
+    try {
+      const res = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        credentials: "include"
+      });
+      if (!res.ok) {
+        apiStorage.clear();
+        return null;
+      }
+      const auth = (await res.json()) as AuthResponse;
+      apiStorage.setSession(auth);
+      return auth;
+    } catch {
+      return null;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+  return inFlightRefresh;
+}
+
+/**
+ * Wrapper gọi API REST chuẩn hóa header JWT, HttpOnly Cookie (`credentials: "include"`),
+ * tự động làm mới Access Token 1 lần khi gặp 401 và bóc tách lỗi qua {@link ApiError}.
+ */
+async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const token = apiStorage.getAccessToken();
   const headers = new Headers(init.headers);
   if (token) {
@@ -60,17 +119,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  // [Bước 2] Thực thi fetch và bóc tách thông điệp lỗi từ JSON backend
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: "include" });
+
+  // Tự động xoay vòng Access Token 1 lần nếu hết hạn (bỏ qua nhóm auth public)
+  if (res.status === 401 && !retried && !path.startsWith("/api/v1/auth/")) {
+    const refreshed = await performRefresh();
+    if (refreshed) {
+      return request<T>(path, init, true);
+    }
+    sessionExpiredHandler?.();
+  }
+
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let code = "SYSTEM_INTERNAL_ERROR";
+    let numericCode: number | undefined;
+    let traceId: string | undefined;
+    let details: Record<string, unknown> | undefined;
     try {
-      const data = (await res.json()) as { message?: string; error?: string };
+      const data = (await res.json()) as {
+        message?: string;
+        error?: string;
+        code?: string;
+        numericCode?: number;
+        traceId?: string;
+        details?: Record<string, unknown>;
+      };
       msg = data.message || data.error || msg;
+      if (data.code) code = data.code;
+      if (typeof data.numericCode === "number") numericCode = data.numericCode;
+      if (data.traceId) traceId = data.traceId;
+      if (data.details && typeof data.details === "object") details = data.details;
     } catch {
       // keep status text
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, code, numericCode, traceId, details);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -80,10 +163,60 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const apiClient = {
   // Auth & Profile
-  login: (usernameOrEmail: string, password: string) =>
+  login: (usernameOrEmail: string, password: string, rememberMe = false) =>
     request<AuthResponse>("/api/v1/auth/login", {
       method: "POST",
-      body: JSON.stringify({ usernameOrEmail, password })
+      body: JSON.stringify({ usernameOrEmail, password, rememberMe })
+    }),
+  getGoogleAuthConfig: () =>
+    request<{ enabled: boolean; clientId: string }>("/api/v1/auth/google/config"),
+  googleAuth: (payload: {
+    idToken: string;
+    rememberMe?: boolean;
+    dateOfBirth?: string;
+    username?: string;
+    displayName?: string;
+  }) =>
+    request<{
+      status: "AUTHENTICATED" | "NEEDS_ONBOARDING";
+      accessToken?: string | null;
+      userProfile?: UserProfile | null;
+      onboarding?: { email: string; displayName: string; suggestedUsername: string } | null;
+    }>("/api/v1/auth/google", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  refreshSession: performRefresh,
+  logout: async (): Promise<void> => {
+    try {
+      await fetch("/api/v1/auth/logout", {
+        method: "POST",
+        credentials: "include"
+      });
+    } finally {
+      apiStorage.clear();
+    }
+  },
+  forgotPassword: (email: string) =>
+    request<{ email: string; expiresInSeconds: number; resendCooldownSeconds: number; message: string }>(
+      "/api/v1/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email })
+      }
+    ),
+  verifyResetOtp: (email: string, code: string) =>
+    request<{ resetToken: string; expiresInSeconds: number; message: string }>(
+      "/api/v1/auth/verify-reset-otp",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, code })
+      }
+    ),
+  resetPassword: (email: string, resetToken: string, newPassword: string) =>
+    request<void>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ email, resetToken, newPassword })
     }),
   register: (payload: { username: string; email: string; password: string; dateOfBirth: string; displayName?: string }) =>
     request<RegisterResponse>("/api/v1/auth/register", {
@@ -101,6 +234,31 @@ export const apiClient = {
       body: JSON.stringify({ email })
     }),
   me: () => request<UserProfile>("/api/v1/users/me"),
+  updateProfile: (displayName: string) =>
+    request<UserProfile>("/api/v1/users/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName })
+    }),
+  changePassword: async (currentPassword: string, newPassword: string): Promise<AuthResponse> => {
+    const rotated = await request<AuthResponse>("/api/v1/users/me/password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    apiStorage.setSession(rotated);
+    return rotated;
+  },
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<UserProfile>("/api/v1/users/me/avatar", {
+      method: "POST",
+      body: form
+    });
+  },
+  deleteAvatar: () =>
+    request<UserProfile>("/api/v1/users/me/avatar", {
+      method: "DELETE"
+    }),
   updateShield: (personalShield: "ON" | "OFF") =>
     request<UserProfile>("/api/v1/users/me/shield", {
       method: "PATCH",
@@ -108,6 +266,11 @@ export const apiClient = {
     }),
   trustHistory: () => request<TrustScoreLogItem[]>("/api/v1/users/me/trust-history"),
   searchUsers: (q: string) => request<UserSearchItem[]>(`/api/v1/users/search?q=${encodeURIComponent(q)}`),
+  queryPresence: (userIds: string[]) =>
+    request<Record<string, PresenceStatus>>("/api/v1/presence/query", {
+      method: "POST",
+      body: JSON.stringify({ userIds })
+    }),
 
   // Friends
   listFriends: () => request<FriendshipItem[]>("/api/v1/friends"),
@@ -122,9 +285,13 @@ export const apiClient = {
     request<FriendshipItem>(`/api/v1/friends/requests/${id}/accept`, { method: "POST" }),
   rejectFriendRequest: (id: string) =>
     request<void>(`/api/v1/friends/requests/${id}/reject`, { method: "POST" }),
+  unfriend: (friendUserId: string) =>
+    request<void>(`/api/v1/friends/${friendUserId}`, { method: "DELETE" }),
 
   // Rooms & Media
   listRooms: (folder: FolderStatus = "INBOX") => request<ChatRoom[]>(`/api/v1/rooms?folder=${folder}`),
+  searchRooms: (q: string) => request<ChatRoom[]>(`/api/v1/rooms/search?q=${encodeURIComponent(q)}`),
+  listMutualGroups: (targetUserId: string) => request<ChatRoom[]>(`/api/v1/rooms/mutual/${targetUserId}`),
   createRoom: (roomType: "DIRECT" | "GROUP", name: string | null, memberIds: string[]) =>
     request<ChatRoom>("/api/v1/rooms", {
       method: "POST",
@@ -137,10 +304,78 @@ export const apiClient = {
     }),
   listMessages: (roomId: string, size = 50) =>
     request<ChatMessageView[]>(`/api/v1/rooms/${roomId}/messages?size=${size}`),
-  updateMemberState: (roomId: string, folderStatus?: FolderStatus, isMuted?: boolean) =>
+  getMessageDownloadUrl: (roomId: string, messageId: string) =>
+    request<{ downloadUrl: string; fileName: string }>(
+      `/api/v1/rooms/${roomId}/messages/${messageId}/download-url`
+    ),
+  updateMemberState: (
+    roomId: string,
+    folderStatus?: FolderStatus,
+    isMuted?: boolean,
+    isPinned?: boolean,
+    markedUnread?: boolean
+  ) =>
     request<Record<string, unknown>>(`/api/v1/rooms/${roomId}/member-state`, {
       method: "PATCH",
-      body: JSON.stringify({ folderStatus, isMuted })
+      body: JSON.stringify({ folderStatus, isMuted, isPinned, markedUnread })
+    }),
+  clearRoomHistory: (roomId: string) =>
+    request<void>(`/api/v1/rooms/${roomId}/clear`, {
+      method: "POST"
+    }),
+  reopenRoom: (roomId: string) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}/reopen`, {
+      method: "POST"
+    }),
+  listRoomMembers: (roomId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members`),
+  addRoomMembers: (roomId: string, memberIds: string[]) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ memberIds })
+    }),
+  removeRoomMember: (roomId: string, targetUserId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members/${targetUserId}`, {
+      method: "DELETE"
+    }),
+  transferRoomOwner: (roomId: string, newOwnerId: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/transfer-owner`, {
+      method: "POST",
+      body: JSON.stringify({ newOwnerId })
+    }),
+  leaveGroupRoom: (roomId: string) =>
+    request<void>(`/api/v1/rooms/${roomId}/leave`, {
+      method: "POST"
+    }),
+  updateRoom: (roomId: string, payload: { name?: string; themeColor?: string }) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }),
+  uploadRoomAvatar: (roomId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ChatRoom>(`/api/v1/rooms/${roomId}/avatar`, {
+      method: "POST",
+      body: form
+    });
+  },
+  deleteRoomAvatar: (roomId: string) =>
+    request<ChatRoom>(`/api/v1/rooms/${roomId}/avatar`, {
+      method: "DELETE"
+    }),
+  markRoomRead: (roomId: string) =>
+    request<void>(`/api/v1/rooms/${roomId}/read`, {
+      method: "POST"
+    }),
+  ackDeliveredAll: () =>
+    request<void>("/api/v1/rooms/ack-delivered", {
+      method: "POST"
+    }),
+  updateMemberNickname: (roomId: string, targetUserId: string, nickname: string) =>
+    request<RoomMemberProfile[]>(`/api/v1/rooms/${roomId}/members/${targetUserId}/nickname`, {
+      method: "PATCH",
+      body: JSON.stringify({ nickname })
     }),
   uploadMedia: (roomId: string, mediaType: "IMAGE" | "VIDEO", file: File) => {
     const form = new FormData();
@@ -162,9 +397,11 @@ export const apiClient = {
   listTickets: (status?: string) =>
     request<ModerationTicketItem[]>(status ? `/api/v1/admin/tickets?status=${status}` : "/api/v1/admin/tickets"),
   getTicketDetail: (id: string) =>
-    request<{ ticket: ModerationTicketItem; message: ChatMessageView | null }>(`/api/v1/admin/tickets/${id}`),
+    request<{ ticket: ModerationTicketItem; message: ChatMessageView | null; roomName?: string | null }>(`/api/v1/admin/tickets/${id}`),
   claimTicket: (id: string) =>
     request<ModerationTicketItem>(`/api/v1/admin/tickets/${id}/claim`, { method: "POST" }),
+  unclaimTicket: (id: string) =>
+    request<ModerationTicketItem>(`/api/v1/admin/tickets/${id}/unclaim`, { method: "POST" }),
   resolveTicket: (
     id: string,
     payload: {
@@ -178,6 +415,8 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  listAdminUsers: (q = "") =>
+    request<AdminUserItem[]>(`/api/v1/admin/users?q=${encodeURIComponent(q)}`),
   adjustUserTrust: (userId: string, newTrustScore: number, liftMediaRestriction: boolean, reason: string) =>
     request<{ userId: string; trustScore: number }>(`/api/v1/admin/users/${userId}/trust-score`, {
       method: "PATCH",
@@ -200,6 +439,27 @@ export const apiClient = {
       body: JSON.stringify(payload)
     }),
   listModels: () => request<ModelVersionItem[]>("/api/v1/super-admin/ai/models"),
+  listTrainingSamples: () => request<TrainingSampleItem[]>("/api/v1/super-admin/ai/samples"),
+  getTrainingSamplesSummary: () => request<TrainingSamplesSummary>("/api/v1/super-admin/ai/samples/summary"),
+  updateTrainingSampleLabel: (sampleId: string, groundTruthLabel: string) =>
+    request<TrainingSamplesSummary>(`/api/v1/super-admin/ai/samples/${sampleId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ groundTruthLabel })
+    }),
+  deleteTrainingSample: (sampleId: string) =>
+    request<TrainingSamplesSummary>(`/api/v1/super-admin/ai/samples/${sampleId}`, {
+      method: "DELETE"
+    }),
+  uploadTrainingSamples: (files: File[], groundTruthLabel: string, sampleWeight = 1.5) => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    form.append("groundTruthLabel", groundTruthLabel);
+    form.append("sampleWeight", String(sampleWeight));
+    return request<TrainingSamplesSummary>("/api/v1/super-admin/ai/samples", {
+      method: "POST",
+      body: form
+    });
+  },
   triggerRetrain: (targetVersionTag?: string) =>
     request<Record<string, unknown>>("/api/v1/super-admin/ai/retrain", {
       method: "POST",

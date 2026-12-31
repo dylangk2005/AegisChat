@@ -9,6 +9,7 @@ import com.aegischat.common.entity.UserEntity;
 import com.aegischat.common.enums.MessageType;
 import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.config.RabbitMqConfig;
 import com.aegischat.room.ChatMessageRepository;
 import com.aegischat.room.RoomService;
@@ -92,30 +93,30 @@ public class VideoModerationService {
         // [Bước 1] [SECURITY] Xác minh thành viên phòng và quyền gửi media (trustScore >= 20)
         roomService.assertRoomMember(roomId, senderId);
         UserEntity sender = userRepository.findById(senderId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Sender not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người gửi."));
 
         if (sender.getTrustScore() < 20
                 || (sender.getMediaRestrictedUntil() != null && sender.getMediaRestrictedUntil().isAfter(Instant.now()))) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Media upload restricted for this account.");
+            throw new ApiException(ErrorCode.MEDIA_USER_RESTRICTED);
         }
 
         // [Bước 2] Validate MIME MP4/WEBM và giới hạn dung lượng 50MB
         if (file == null || file.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Video file is empty.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Tệp video đang trống.");
         }
         if (file.getSize() > MAX_VIDEO_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Video exceeds 50MB limit.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Video không được vượt quá 50 MB.");
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_MIME.contains(contentType.toLowerCase())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported video MIME type.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Chỉ hỗ trợ video định dạng MP4 hoặc WebM.");
         }
 
         byte[] bytes;
         try {
             bytes = file.getBytes();
         } catch (Exception ex) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot read video bytes.");
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Không thể đọc dữ liệu tệp video.");
         }
 
         String ext = "video/webm".equalsIgnoreCase(contentType) ? "webm" : "mp4";
@@ -137,7 +138,7 @@ public class VideoModerationService {
                             .build()
             );
         } catch (Exception ex) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to upload video to MinIO.");
+            throw new ApiException(ErrorCode.EXT_STORAGE_UNAVAILABLE, "Không thể lưu video lên kho lưu trữ.");
         }
 
         ChatMessageDocument doc = new ChatMessageDocument();
@@ -207,7 +208,7 @@ public class VideoModerationService {
                     if (line != null && !line.isBlank() && !"N/A".equalsIgnoreCase(line.trim())) {
                         double sec = Double.parseDouble(line.trim());
                         if (sec > maxDurationSec) {
-                            throw new ApiException(HttpStatus.BAD_REQUEST, "Video duration exceeds " + maxDurationSec + "s limit.");
+                            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Thời lượng video vượt quá giới hạn " + maxDurationSec + " giây.");
                         }
                     }
                 }

@@ -1,11 +1,11 @@
 /**
  * Bubble hiển thị tin nhắn ảnh khớp 1:1 DESIGN_SYSTEM.md mục 4.2 (zone Tâm):
  * - [SECURITY] Tuyệt đối không render <img> khi `mediaUrl === null` hoặc tài khoản MINOR chưa duyệt SAFE.
- * - `ADULT` (Shield ON): lớp phủ X-style `bg-slate-900/75 backdrop-blur-md`, badge `Ảnh bị ẩn`, lý do tiếng Việt (không %).
+ * - Nút `Xem ảnh` / `Ẩn lại` cố định tuyệt đối ở góc trên phải (top: 10px, right: 10px) để thao tác tại 1 điểm.
  * - `MINOR`: khung `.minor-locked-box` gọn sạch, icon `ShieldOff`, không nút mở khóa, không nhắc cụm "dưới 18 tuổi".
  */
 import { useState } from "react";
-import { Ban, EyeOff, Loader2, ShieldOff } from "lucide-react";
+import { Ban, Eye, EyeOff, Loader2, Maximize2, ShieldOff } from "lucide-react";
 import type { UserProfile } from "@/types/chat";
 import type { ChatMessageView } from "@/types/moderation";
 
@@ -13,9 +13,15 @@ interface ImageMessageBubbleProps {
   message: ChatMessageView;
   viewer: UserProfile;
   onAppealOrReport: (msg: ChatMessageView, type: "FALSE_POSITIVE_APPEAL" | "FALSE_NEGATIVE_REPORT") => void;
+  onOpenLightbox?: (msg: ChatMessageView) => void;
 }
 
-export function ImageMessageBubble({ message, viewer, onAppealOrReport }: ImageMessageBubbleProps) {
+export function ImageMessageBubble({
+  message,
+  viewer,
+  onAppealOrReport,
+  onOpenLightbox
+}: ImageMessageBubbleProps) {
   const [revealed, setRevealed] = useState(false);
 
   const status = message.moderationStatus;
@@ -71,7 +77,7 @@ export function ImageMessageBubble({ message, viewer, onAppealOrReport }: ImageM
           <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
             Ảnh này đã bị ẩn
           </div>
-          <div>{message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}</div>
+          <div>{message.friendlyReason || "Bị ẩn vì có thể chứa nội dung bạo lực."}</div>
         </div>
       </div>
     );
@@ -91,87 +97,113 @@ export function ImageMessageBubble({ message, viewer, onAppealOrReport }: ImageM
     );
   }
 
-  const shouldBlur = status === "BLURRED" && viewer.personalShield !== "OFF" && !revealed;
+  const canToggleBlur = status === "BLURRED" && viewer.personalShield !== "OFF";
+  const shouldBlur = canToggleBlur && !revealed;
+  const showReportBtn = status === "BLURRED" || !isSender;
 
   return (
-    <div className="media-box">
+    <div className={`media-box ${shouldBlur ? "is-blurred" : ""}`}>
       <img
         src={message.mediaUrl}
         alt="Hình ảnh được chia sẻ"
-        className={`w-full max-h-72 object-cover transition duration-300 ${
-          shouldBlur ? "blur-xl brightness-75 scale-105 select-none" : ""
-        }`}
+        className={`media-box-img ${shouldBlur ? "is-blurred" : "is-viewable"}`}
+        onClick={() => {
+          if (!shouldBlur) onOpenLightbox?.(message);
+        }}
       />
 
-      {status === "BLURRED" && revealed && viewer.personalShield !== "OFF" && (
+      {canToggleBlur && (
         <button
           type="button"
-          className="pill-show"
-          onClick={() => setRevealed(false)}
-          style={{
-            position: "absolute",
-            top: 10,
-            right: 10,
-            background: "rgba(15, 23, 42, 0.72)",
-            backdropFilter: "blur(6px)"
+          className="media-toggle-pill"
+          aria-pressed={revealed}
+          onClick={(e) => {
+            e.stopPropagation();
+            setRevealed((cur) => !cur);
           }}
         >
-          Ẩn lại
+          {shouldBlur ? (
+            <>
+              <Eye className="h-3.5 w-3.5" />
+              <span>Xem ảnh</span>
+            </>
+          ) : (
+            <>
+              <EyeOff className="h-3.5 w-3.5" />
+              <span>Ẩn lại</span>
+            </>
+          )}
         </button>
       )}
 
       {shouldBlur && (
         <div className="x-overlay">
-          <div className="flex items-center gap-1.5">
-            <EyeOff className="h-4 w-4 text-amber-300 shrink-0" />
-            <span
-              className="aegis-badge"
-              style={{
-                background: "rgba(217, 119, 6, 0.28)",
-                color: "#FDE68A",
-                borderColor: "rgba(251, 191, 36, 0.4)"
-              }}
-            >
-              Ảnh bị ẩn
+          <div className="x-overlay-head">
+            <span className="x-overlay-badge">
+              <EyeOff className="h-3.5 w-3.5 shrink-0" />
+              <span>Ảnh bị ẩn</span>
             </span>
           </div>
-          <div className="text-xs leading-relaxed text-slate-200">
-            {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung nhạy cảm."}
+
+          <div className="x-overlay-center">
+            <div className="x-overlay-icon-ring" aria-hidden="true">
+              <EyeOff className="h-4 w-4" />
+            </div>
+            <p className="x-overlay-reason">
+              {message.friendlyReason || "Bị ẩn vì có thể chứa nội dung bạo lực."}
+            </p>
           </div>
-          <div className="flex items-center justify-between gap-2">
+
+          <div className="x-overlay-foot">
             <button
               type="button"
-              className="pill-show"
-              style={{ border: "none", background: "transparent", color: "#CBD5E1", padding: "4px 0", fontWeight: 500 }}
-              onClick={() => onAppealOrReport(message, "FALSE_POSITIVE_APPEAL")}
+              className="x-overlay-report-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAppealOrReport(message, "FALSE_POSITIVE_APPEAL");
+              }}
             >
-              Báo cáo nhầm
-            </button>
-            <button type="button" className="pill-show" onClick={() => setRevealed(true)}>
-              Xem ảnh
+              Khiếu nại
             </button>
           </div>
         </div>
       )}
 
-      {!shouldBlur && !(status === "BLURRED" && revealed) && (status === "BLURRED" || !isSender) && (
-        <button
-          type="button"
-          className="pill-show"
-          style={{
-            position: "absolute",
-            bottom: 8,
-            right: 8,
-            fontSize: 11,
-            padding: "2px 9px",
-            background: "rgba(15, 23, 42, 0.65)"
-          }}
-          onClick={() =>
-            onAppealOrReport(message, status === "BLURRED" ? "FALSE_POSITIVE_APPEAL" : "FALSE_NEGATIVE_REPORT")
-          }
-        >
-          {status === "BLURRED" ? "Báo cáo nhầm" : "Báo cáo"}
-        </button>
+      {!shouldBlur && (
+        <div className="media-hover-foot">
+          {showReportBtn ? (
+            <button
+              type="button"
+              className="media-chip-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAppealOrReport(
+                  message,
+                  status === "BLURRED" ? "FALSE_POSITIVE_APPEAL" : "FALSE_NEGATIVE_REPORT"
+                );
+              }}
+            >
+              {status === "BLURRED" ? "Khiếu nại" : "Báo cáo"}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          {onOpenLightbox && (
+            <button
+              type="button"
+              className="media-zoom-btn"
+              title="Phóng to ảnh"
+              aria-label="Phóng to ảnh"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenLightbox(message);
+              }}
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

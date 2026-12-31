@@ -1,6 +1,9 @@
 package com.aegischat.auth;
 
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
+import jakarta.mail.MessagingException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -10,9 +13,7 @@ import java.util.HexFormat;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
@@ -82,7 +83,7 @@ public class EmailVerificationService {
         // [Bước 1] Kiểm tra cấu hình Gmail SMTP trước khi sinh mã và ghi Redis
         if (smtpUsername.isBlank() || smtpPassword.isBlank()) {
             throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
+                    ErrorCode.EXT_MAIL_UNAVAILABLE,
                     "Dịch vụ gửi email chưa được cấu hình (thiếu SMTP_USERNAME / SMTP_PASSWORD trong .env)."
             );
         }
@@ -91,7 +92,7 @@ public class EmailVerificationService {
         String cooldownKey = KEY_COOLDOWN_PREFIX + email;
         if (Boolean.TRUE.equals(redisTemplate.hasKey(cooldownKey))) {
             throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
+                    ErrorCode.AUTH_OTP_COOLDOWN,
                     "Vui lòng đợi " + resendCooldownSeconds + " giây trước khi yêu cầu mã xác thực mới."
             );
         }
@@ -105,31 +106,19 @@ public class EmailVerificationService {
         redisTemplate.delete(attemptsKey);
         redisTemplate.opsForValue().set(cooldownKey, "1", Duration.ofSeconds(resendCooldownSeconds));
 
-        // [Bước 4] Gửi email qua Gmail SMTP; nếu lỗi thì dọn key Redis để người dùng thử lại ngay
-        String safeName = (displayName == null || displayName.isBlank()) ? "bạn" : displayName.trim();
+        // [Bước 4] Gửi email qua Gmail SMTP, nếu lỗi thì dọn key Redis để người dùng thử lại ngay
         long ttlMinutes = Math.max(1, otpTtlSeconds / 60);
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(mailFrom);
-        message.setTo(email);
-        message.setSubject("[AegisChat] Mã xác thực email của bạn");
-        message.setText(
-                "Xin chào " + safeName + ",\n\n"
-                        + "Mã xác thực email (OTP) cho tài khoản AegisChat của bạn là: " + otp + "\n\n"
-                        + "Mã này có hiệu lực trong " + ttlMinutes + " phút. "
-                        + "Vui lòng không chia sẻ mã này cho bất kỳ ai.\n"
-                        + "Nếu bạn không thực hiện đăng ký tài khoản, hãy bỏ qua email này.\n\n"
-                        + "Trân trọng,\nĐội ngũ AegisChat"
-        );
+        AuthEmailTemplateBuilder.RenderedEmail renderedEmail =
+                AuthEmailTemplateBuilder.buildRegistrationVerification(displayName, otp, ttlMinutes);
 
         try {
-            mailSender.send(message);
+            AuthEmailTemplateBuilder.sendHtmlEmail(mailSender, mailFrom, email, renderedEmail);
             log.info("Sent email verification OTP to {}", email);
-        } catch (MailException ex) {
+        } catch (MailException | MessagingException | UnsupportedEncodingException ex) {
             clearOtpKeys(email);
             log.error("Failed to send email verification OTP to {}: {}", email, ex.getMessage());
             throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
+                    ErrorCode.EXT_MAIL_UNAVAILABLE,
                     "Không thể gửi email xác thực. Vui lòng kiểm tra cấu hình Gmail SMTP và App Password."
             );
         }
@@ -150,7 +139,7 @@ public class EmailVerificationService {
         String storedHash = redisTemplate.opsForValue().get(hashKey);
         if (storedHash == null || storedHash.isBlank()) {
             throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.AUTH_OTP_INVALID,
                     "Mã xác thực đã hết hạn hoặc không tồn tại. Vui lòng gửi lại mã mới."
             );
         }
@@ -163,7 +152,7 @@ public class EmailVerificationService {
         if (attempts != null && attempts > maxAttempts) {
             clearOtpKeys(email);
             throw new ApiException(
-                    HttpStatus.TOO_MANY_REQUESTS,
+                    ErrorCode.AUTH_OTP_MAX_ATTEMPTS,
                     "Bạn đã nhập sai quá " + maxAttempts + " lần. Vui lòng yêu cầu mã xác thực mới."
             );
         }
@@ -178,11 +167,11 @@ public class EmailVerificationService {
             if (attempts != null && attempts >= maxAttempts) {
                 clearOtpKeys(email);
                 throw new ApiException(
-                        HttpStatus.TOO_MANY_REQUESTS,
+                        ErrorCode.AUTH_OTP_MAX_ATTEMPTS,
                         "Bạn đã nhập sai quá " + maxAttempts + " lần. Vui lòng yêu cầu mã xác thực mới."
                 );
             }
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Mã xác thực không chính xác.");
+            throw new ApiException(ErrorCode.AUTH_OTP_INVALID, "Mã xác thực không chính xác.");
         }
 
         // [Bước 4] [IDEMPOTENT] Xóa toàn bộ key OTP ngay sau khi xác thực thành công

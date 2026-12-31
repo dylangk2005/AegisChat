@@ -64,3 +64,58 @@ def test_gradcam_engine_mock_overlay_and_bbox_within_bounds() -> None:
     x1, y1, x2, y2 = out.activation_bbox  # type: ignore[misc]
     assert 0 <= x1 < x2 < 200
     assert 0 <= y1 < y2 < 150
+
+
+def test_class_tiered_blocking_for_trusted_vs_untrusted_senders() -> None:
+    cfg = GlobalConfigPayload()
+
+    fighting_high = ClassProbabilities(Safe=0.06, Blood_Gore=0.0, Weapon_Threat=0.0, Fighting_Assault=0.94)
+    assert evaluate_dynamic_decision(fighting_high, sender_trust_score=81, config=cfg).action == "BLURRED"
+    assert evaluate_dynamic_decision(fighting_high, sender_trust_score=35, config=cfg).action == "BLOCKED"
+
+    weapon_high = ClassProbabilities(Safe=0.04, Blood_Gore=0.0, Weapon_Threat=0.96, Fighting_Assault=0.0)
+    assert evaluate_dynamic_decision(weapon_high, sender_trust_score=81, config=cfg).action == "BLURRED"
+
+    blood_high = ClassProbabilities(Safe=0.08, Blood_Gore=0.92, Weapon_Threat=0.0, Fighting_Assault=0.0)
+    assert evaluate_dynamic_decision(blood_high, sender_trust_score=81, config=cfg).action == "BLOCKED"
+
+
+def test_gradcam_engine_real_pytorch_letterbox_on_non_square_image() -> None:
+    import numpy as np
+    import pytest
+
+    torch = pytest.importorskip("torch")
+    import torch.nn as nn
+
+    # Register named module path exactly as "features.16.0" using Sequential nesting
+    class NestedNet(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            blocks = [nn.Identity() for _ in range(16)]
+            blocks.append(nn.Sequential(nn.Conv2d(3, 8, kernel_size=3, padding=1)))
+            self.features = nn.Sequential(*blocks)
+            self.head = nn.Linear(8, 4)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            feat = torch.relu(self.features(x))
+            return self.head(feat.mean(dim=(2, 3)))
+
+    model = NestedNet().eval()
+    engine = GradCamEngine(minio_client=None, torch_model=model)
+    assert engine.is_real_model_loaded is True
+
+    rgb = np.full((180, 320, 3), 80, dtype=np.uint8)
+    rgb[40:140, 100:220] = (230, 30, 30)
+    saliency = engine._compute_real_saliency(rgb, target_class_idx=1)
+    assert saliency is not None
+    assert saliency.shape == (180, 320)
+    assert 0.0 <= float(saliency.min()) <= float(saliency.max()) <= 1.0
+
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format="PNG")
+    out = engine.generate_and_upload(buf.getvalue(), object_key="real_cam.webp", target_class_idx=1, upload=False)
+    assert out.gradcam_key == "real_cam.webp"
+    assert out.activation_bbox is not None
+    x1, y1, x2, y2 = out.activation_bbox
+    assert 0 <= x1 <= x2 < 320
+    assert 0 <= y1 <= y2 < 180

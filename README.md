@@ -3,10 +3,11 @@
 Nền tảng nhắn tin realtime tích hợp **AI tự chủ kiểm duyệt ảnh & video bạo lực chủ động** với 4 lớp phân loại cố định: `Safe`, `Blood_Gore`, `Weapon_Threat`, `Fighting_Assault`.
 
 ## Tính năng cốt lõi
+- **Xác thực & Google Sign-In/Sign-Up:** Hỗ trợ đăng ký/đăng nhập email + OTP và đăng nhập/đăng ký nhanh bằng Google (xác thực `idToken` phía server, luồng onboarding 3 bước toàn màn hình trung lập tuổi, tự động nhập ảnh đại diện Google an toàn qua SSRF allowlist & kiểm duyệt AI `SAFE`).
 - **Bảo vệ theo độ tuổi (`MINOR` / `ADULT`):** Tài khoản dưới 18 tuổi bị khóa cứng `personal_shield = LOCKED_STRICT`, chỉ xem nội dung `SAFE` (`mediaUrl = null` đối với nội dung nghi ngờ/`BLOCKED`). Tự nâng lên `ADULT` (`ON` — *Safe by Default*) khi đủ 18 tuổi.
-- **Personal Shield & Trust Score (`0–100`):** Ngưỡng quyết định động theo điểm uy tín; `< 50` kích hoạt Pre-moderation (`PREMOD_HOLD`), `< 20` khóa gửi media.
-- **Explainable AI (Grad-CAM) & Uncertainty Flagging:** Tính Entropy/Margin phát hiện ca AI phân vân (`UNCERTAIN_AUTO_FLAG`), sinh heatmap Grad-CAM hỗ trợ kiểm duyệt viên.
-- **Live Head-Retrain & Hot-Reload:** Đóng băng backbone MobileNetV3-Large, trộn 70/30 Experience Replay, kiểm tra Golden Test Gate trước khi nâng phiên bản đồng bộ `.onnx` + `.pth`.
+- **Personal Shield & Trust Score (`0–100`):** Ngưỡng quyết định động theo điểm uy tín; chỉ tự động chặn cứng (`BLOCKED`) đối với `Blood_Gore` hoặc người gửi uy tín thấp, còn bạo lực/vũ khí khác mặc định cảnh báo làm mờ cho tài khoản `ADULT`; `< 50` kích hoạt Pre-moderation (`PREMOD_HOLD`), `< 20` khóa gửi media.
+- **Explainable AI (Grad-CAM) & Uncertainty Flagging:** Tính Entropy/Margin phát hiện ca AI phân vân (`UNCERTAIN_AUTO_FLAG`), sinh heatmap Grad-CAM (tự nạp checkpoint PyTorch khi khởi động) hỗ trợ kiểm duyệt viên.
+- **Live Head-Retrain & Hot-Reload:** Đóng băng backbone MobileNetV3-Large, trộn 70/30 Experience Replay, kiểm tra Golden Test Gate trước khi nâng phiên bản đồng bộ `.onnx` + `.pth` lên MinIO (hỗ trợ tải ảnh mẫu thủ công `ADMIN_UPLOAD`, gắn nhãn từng ảnh và rollback an toàn). Mô hình nền `v1.0.0`: `Macro-F1 = 94.05%`, `FPR = 10.56%`, tốc độ `9.75 ms/ảnh` trên CPU.
 - **Kiểm duyệt Video 2 pha:** Trích xuất `I-frame` + lọc chuyển động `Grid 4×4` → Zoom-in `3–4 fps` với cửa sổ trượt thời gian $W = 3$, đánh dấu `violated_segments` trên timeline.
 
 ---
@@ -36,7 +37,7 @@ Script tự sao chép `.env.example` → `.env` nếu chưa tồn tại và kh�
 .\scripts\dev.ps1 status
 ```
 
-> Lưu ý: Để test gửi OTP xác thực email khi đăng ký, cập nhật các biến `SMTP_*` trong `.env` (dùng Gmail App Password 16 ký tự).
+> Lưu ý: Để test gửi OTP xác thực email khi đăng ký, cập nhật các biến `SMTP_*` trong `.env` (dùng Gmail App Password 16 ký tự). Để bật đăng nhập/đăng ký bằng Google, khai báo `GOOGLE_CLIENT_ID` và `VITE_GOOGLE_CLIENT_ID` trong `.env` (cùng một OAuth 2.0 Web Client ID; nếu demo qua Cloudflare Tunnel cần thêm domain `https://*.trycloudflare.com` vào Authorized JavaScript origins và `CORS_ALLOWED_ORIGINS`).
 
 ### 2. Chạy Backend (Spring Boot)
 ```powershell
@@ -70,14 +71,16 @@ npm run dev
 
 Mật khẩu mặc định cho tất cả tài khoản demo: `Aegis@2026`
 
-| Username | Vai trò (`role`) | Loại tài khoản | `personal_shield` |
-| :--- | :--- | :--- | :--- |
-| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` |
-| `admin` | `ADMIN` | `ADULT` | `ON` |
-| `hai` | `USER` | `ADULT` | `ON` |
-| `tam` | `USER` | `ADULT` | `ON` |
-| `nam` | `USER` | `ADULT` | `ON` |
-| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` |
+| Username | Vai trò (`role`) | Loại tài khoản | `personal_shield` | Điểm uy tín / Trạng thái |
+| :--- | :--- | :--- | :--- | :--- |
+| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` |
+| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` |
+| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` |
+| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` |
+| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` |
+| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` |
+| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` |
+| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` |
 
 ---
 

@@ -51,6 +51,25 @@ public class RoomMemberEntity {
     private boolean isMuted = false;
 
     @Builder.Default
+    @Column(name = "marked_unread", nullable = false)
+    private boolean markedUnread = false;
+
+    @Column(name = "last_delivered_at")
+    private Instant lastDeliveredAt;
+
+    @Column(name = "last_read_at")
+    private Instant lastReadAt;
+
+    @Column(name = "pinned_at")
+    private Instant pinnedAt;
+
+    @Column(name = "cleared_at")
+    private Instant clearedAt;
+
+    @Column(name = "hidden_at")
+    private Instant hiddenAt;
+
+    @Builder.Default
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt = Instant.now();
 }

@@ -9,6 +9,7 @@ import com.aegischat.common.enums.FriendshipStatus;
 import com.aegischat.common.enums.MemberRole;
 import com.aegischat.common.enums.RoomType;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.room.ChatRoomRepository;
 import com.aegischat.room.RoomMemberRepository;
 import java.time.Instant;
@@ -17,7 +18,6 @@ import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,20 +47,20 @@ public class FriendshipService {
     @Transactional
     public FriendshipEntity sendRequest(UUID requesterId, UUID addresseeId) {
         if (requesterId.equals(addresseeId)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot send a friend request to yourself.");
+            throw new ApiException(ErrorCode.FRIEND_SELF_ACTION);
         }
         if (!userRepository.existsById(addresseeId)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Target user not found.");
+            throw new ApiException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người dùng nhận lời mời.");
         }
 
         var existing = friendshipRepository.findBetween(requesterId, addresseeId);
         if (existing.isPresent()) {
             FriendshipEntity f = existing.get();
             if (f.getStatus() == FriendshipStatus.BLOCKED) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Friendship is blocked.");
+                throw new ApiException(ErrorCode.FRIEND_BLOCKED);
             }
             if (f.getStatus() == FriendshipStatus.PENDING || f.getStatus() == FriendshipStatus.ACCEPTED) {
-                throw new ApiException(HttpStatus.CONFLICT, "Friend request already pending or accepted.");
+                throw new ApiException(ErrorCode.FRIEND_ALREADY_EXISTS);
             }
             f.setRequesterId(requesterId);
             f.setAddresseeId(addresseeId);
@@ -84,12 +84,12 @@ public class FriendshipService {
     @Transactional
     public FriendshipEntity acceptRequest(UUID friendshipId, UUID currentUserId) {
         FriendshipEntity entity = friendshipRepository.findById(friendshipId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Friend request not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.FRIEND_NOT_FOUND));
         if (!entity.getAddresseeId().equals(currentUserId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Only the addressee can accept this request.");
+            throw new ApiException(ErrorCode.AUTH_FORBIDDEN, "Chỉ người nhận mới có thể chấp nhận lời mời kết bạn.");
         }
         if (entity.getStatus() != FriendshipStatus.PENDING) {
-            throw new ApiException(HttpStatus.CONFLICT, "Friend request is no longer pending.");
+            throw new ApiException(ErrorCode.FRIEND_INVALID_STATE);
         }
 
         entity.setStatus(FriendshipStatus.ACCEPTED);
@@ -104,9 +104,9 @@ public class FriendshipService {
     @Transactional
     public void rejectOrCancel(UUID friendshipId, UUID currentUserId) {
         FriendshipEntity entity = friendshipRepository.findById(friendshipId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Friend request not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.FRIEND_NOT_FOUND));
         if (!entity.getRequesterId().equals(currentUserId) && !entity.getAddresseeId().equals(currentUserId)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Not authorized for this friendship.");
+            throw new ApiException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền thao tác với lời mời kết bạn này.");
         }
         entity.setStatus(FriendshipStatus.REJECTED);
         entity.setUpdatedAt(Instant.now());
@@ -116,7 +116,7 @@ public class FriendshipService {
     @Transactional
     public void unfriend(UUID currentUserId, UUID otherUserId) {
         FriendshipEntity entity = friendshipRepository.findBetween(currentUserId, otherUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Friendship not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.FRIEND_NOT_FOUND, "Không tìm thấy quan hệ bạn bè."));
         friendshipRepository.delete(entity);
     }
 

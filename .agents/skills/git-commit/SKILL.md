@@ -27,6 +27,10 @@ Before running `git commit`, ALWAYS stage carefully and inspect `git diff --cach
    - Heavy media: anything under `dataset/raw/`, `dataset/processed/`, `dataset/videos/`, `dataset/demo-samples/`, or `.jpg`/`.png`/`.mp4` inside `dataset/`
    - Local artifacts: `target/`, `node_modules/`, `.venv/`, `__pycache__/`
 3. **Verification Check:** Confirm the relevant check passed after your final edit (`mvn test`, `pytest`, or `npx tsc --noEmit && npm run build`).
+4. **Atomic Commit & Size Discipline:**
+   - Each commit must represent **one logical, self-contained change** that still compiles/builds cleanly.
+   - Aim for **50–500 lines** of hand-written code per commit (soft ceiling ~1,000 lines; auto-generated files such as `package-lock.json` excluded). Check `git diff --cached --stat`; if staged changes touch multiple independent screens/modules or exceed the ceiling, split them into separate logical commits.
+   - Open PRs into `dev` per L3 task or small logical slice instead of batching a full week of work into one giant PR.
 
 ## 3. Branch Workflow
 - Never commit directly to `main`.

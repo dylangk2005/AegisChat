@@ -7,6 +7,7 @@ import com.aegischat.common.enums.AccountType;
 import com.aegischat.common.enums.ModerationStatus;
 import com.aegischat.common.enums.Role;
 import com.aegischat.common.exception.ApiException;
+import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.config.JwtTokenProvider.JwtClaims;
 import com.aegischat.room.ChatMessageRepository;
 import com.aegischat.room.RoomService;
@@ -62,10 +63,10 @@ public class VideoStreamController {
             @PathVariable String messageId
     ) {
         ChatMessageDocument doc = chatMessageRepository.findById(messageId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Media message not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.ROOM_MESSAGE_NOT_FOUND, "Không tìm thấy tin nhắn phương tiện."));
 
         UserEntity caller = userRepository.findById(claims.userId())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "User not found."));
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTH_UNAUTHORIZED, "Không tìm thấy người dùng."));
 
         // [Bước 1] Kiểm tra thành viên phòng đối với người dùng thường (Admin có quyền duyệt toàn cục)
         boolean isAdmin = caller.getRole() == Role.ADMIN || caller.getRole() == Role.SUPER_ADMIN;
@@ -79,14 +80,14 @@ public class VideoStreamController {
         boolean isSafe = status == ModerationStatus.SAFE || status == ModerationStatus.OVERRIDDEN_SAFE;
 
         if (!isAdmin && isBlocked) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Blocked media cannot be streamed.");
+            throw new ApiException(ErrorCode.MEDIA_UNAVAILABLE, "Nội dung vi phạm không thể phát trực tuyến.");
         }
         if (!isAdmin && caller.getAccountType() == AccountType.MINOR && !isSafe) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "MINOR accounts cannot access unapproved media.");
+            throw new ApiException(ErrorCode.MEDIA_UNAVAILABLE, "Tài khoản chưa đủ tuổi không thể xem nội dung chưa duyệt an toàn.");
         }
 
         if (doc.getMediaPayload() == null || doc.getMediaPayload().get("raw_object_key") == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "Media object key missing.");
+            throw new ApiException(ErrorCode.MEDIA_NOT_FOUND, "Không tìm thấy tệp phương tiện.");
         }
 
         String rawKey = String.valueOf(doc.getMediaPayload().get("raw_object_key")).replaceFirst("^/+", "");
@@ -105,7 +106,7 @@ public class VideoStreamController {
                     .header(HttpHeaders.LOCATION, URI.create(presigned).toString())
                     .build();
         } catch (Exception ex) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to generate stream URL.");
+            throw new ApiException(ErrorCode.EXT_STORAGE_UNAVAILABLE, "Không thể tạo đường dẫn phát trực tuyến.");
         }
     }
 }

@@ -9,6 +9,12 @@ Công thức (F03):
 [SECURITY] Chốt chống kẹt oan (False-hold guard):
     Nếu P_Safe >= 0.70, ép action = "SAFE" để ảnh bình thường không bị giữ oan vào PREMOD_HOLD
     chỉ vì người gửi có điểm uy tín thấp làm co ngưỡng động.
+
+[POLICY] Phân cấp chặn cứng theo nhãn (Class-tiered hard blocking):
+    - Khi S_viol >= theta_block: chỉ Blood_Gore (máu me rùng rợn) hoặc người gửi uy tín thấp
+      (sender_trust_score < 50) mới bị chặn cứng BLOCKED (mediaUrl = null).
+    - Với người gửi uy tín >= 50, Fighting_Assault và Weapon_Threat được giới hạn ở BLURRED
+      để tài khoản ADULT có thể chủ động bấm "Xem ảnh"/"Xem video", còn MINOR vẫn bị khóa chặt.
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ VIOLATION_CLASSES: tuple[ViolationClass, ...] = (
     "Weapon_Threat",
     "Fighting_Assault",
 )
+HARD_BLOCK_CLASSES: tuple[ViolationClass, ...] = ("Blood_Gore",)
 
 
 @dataclass(frozen=True)
@@ -101,7 +108,10 @@ def evaluate_dynamic_decision(
     if probs.Safe >= 0.70:
         action: ModerationAction = "SAFE"
     elif s_viol >= theta_block:
-        action = "BLOCKED"
+        if dominant_violation in HARD_BLOCK_CLASSES or sender_trust_score < 50:
+            action = "BLOCKED"
+        else:
+            action = "BLURRED"
     elif s_viol >= theta_blur:
         action = "PREMOD_HOLD" if sender_trust_score < 50 else "BLURRED"
     else:
