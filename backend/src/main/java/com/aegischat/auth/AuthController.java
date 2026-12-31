@@ -51,6 +51,30 @@ public class AuthController {
         return ResponseEntity.ok(stripRefreshToken(auth));
     }
 
+    @GetMapping("/google/config")
+    public ResponseEntity<GoogleConfigResponse> googleConfig() {
+        return ResponseEntity.ok(authService.getGoogleConfig());
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<GoogleAuthResponse> googleAuth(
+            @Valid @RequestBody GoogleAuthRequest request,
+            HttpServletResponse response
+    ) {
+        GoogleAuthResponse result = authService.authenticateWithGoogle(request);
+        if ("AUTHENTICATED".equals(result.status()) && result.refreshToken() != null) {
+            authCookieHelper.writeRefreshCookie(response, result.refreshToken(), Boolean.TRUE.equals(request.rememberMe()));
+            return ResponseEntity.ok(new GoogleAuthResponse(
+                    result.status(),
+                    result.accessToken(),
+                    null,
+                    result.userProfile(),
+                    null
+            ));
+        }
+        return ResponseEntity.ok(result);
+    }
+
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponse> refresh(
             @CookieValue(name = AuthCookieHelper.REFRESH_COOKIE_NAME, required = false) String cookieToken,

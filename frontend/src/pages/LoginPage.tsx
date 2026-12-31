@@ -8,6 +8,7 @@ import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { ApiError, apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 
 interface LoginPageProps {
   onLoggedIn: (user: UserProfile) => void;
@@ -154,18 +155,31 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
           </div>
         )}
 
-        <div className="mt-6">
+        <div className="mt-5">
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-gradient-to-t from-blue-600 to-blue-500 py-2.5 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
+            className="h-[44px] w-full rounded-full bg-gradient-to-t from-blue-600 to-blue-500 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
           >
             {loading ? "Đang xác thực..." : "Đăng nhập"}
           </button>
         </div>
 
+        <GoogleAuthButton
+          mode="login"
+          rememberMe={rememberMe}
+          onAuthenticated={(profile) => {
+            onLoggedIn(profile);
+            navigate("/chat");
+          }}
+          onError={(msg) => {
+            setUnverifiedEmail(null);
+            setError(msg);
+          }}
+        />
+
         {/* Tài khoản dùng thử thu gọn */}
-        <div className="mt-5 rounded-lg border border-gray-200/80 bg-white px-3.5 py-2.5 shadow-sm">
+        <div className="mt-4 rounded-lg border border-gray-200/80 bg-white px-3.5 py-2.5 shadow-sm">
           <button
             type="button"
             onClick={() => setShowSamples((v) => !v)}
@@ -199,7 +213,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
           )}
         </div>
 
-        <div className="mt-6 text-center text-sm text-gray-600">
+        <div className="mt-5 text-center text-sm text-gray-600">
           Chưa có tài khoản?{" "}
           <Link to="/register" className="font-medium text-gray-900 underline hover:no-underline">
             Đăng ký ngay

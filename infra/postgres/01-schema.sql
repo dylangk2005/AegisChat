@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name            VARCHAR(80)  NOT NULL,
     email                   VARCHAR(150) NOT NULL UNIQUE,
     email_verified          BOOLEAN      NOT NULL DEFAULT FALSE,
+    google_sub              VARCHAR(64)  UNIQUE,
     password_hash           VARCHAR(255) NOT NULL,
     password_changed_at     TIMESTAMPTZ,
     avatar_object_key       VARCHAR(255),

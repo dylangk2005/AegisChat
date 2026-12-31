@@ -10,12 +10,15 @@ import com.aegischat.common.exception.ApiException;
 import com.aegischat.common.exception.ErrorCode;
 import com.aegischat.common.mapper.UserMapper;
 import com.aegischat.config.JwtTokenProvider;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.mapstruct.factory.Mappers;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +42,9 @@ public class AuthService {
 
     public record RefreshResult(AuthResponse auth, boolean rememberMe) {}
 
+    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{3,30}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
@@ -46,6 +52,8 @@ public class AuthService {
     private final EmailVerificationService emailVerificationService;
     private final PasswordResetService passwordResetService;
     private final TokenRevocationService tokenRevocationService;
+    private final GoogleTokenVerifier googleTokenVerifier;
+    private final AvatarService avatarService;
     private final Clock clock;
 
     @Autowired
@@ -56,7 +64,9 @@ public class AuthService {
             UserMapper userMapper,
             EmailVerificationService emailVerificationService,
             PasswordResetService passwordResetService,
-            TokenRevocationService tokenRevocationService
+            TokenRevocationService tokenRevocationService,
+            GoogleTokenVerifier googleTokenVerifier,
+            AvatarService avatarService
     ) {
         this(
                 userRepository,
@@ -66,6 +76,8 @@ public class AuthService {
                 emailVerificationService,
                 passwordResetService,
                 tokenRevocationService,
+                googleTokenVerifier,
+                avatarService,
                 Clock.systemUTC()
         );
     }
@@ -84,6 +96,8 @@ public class AuthService {
                 jwtTokenProvider,
                 Mappers.getMapper(UserMapper.class),
                 emailVerificationService,
+                null,
+                null,
                 null,
                 null,
                 clock
@@ -108,6 +122,8 @@ public class AuthService {
                 emailVerificationService,
                 passwordResetService,
                 tokenRevocationService,
+                null,
+                null,
                 clock
         );
     }
@@ -120,6 +136,8 @@ public class AuthService {
             EmailVerificationService emailVerificationService,
             PasswordResetService passwordResetService,
             TokenRevocationService tokenRevocationService,
+            GoogleTokenVerifier googleTokenVerifier,
+            AvatarService avatarService,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -129,7 +147,155 @@ public class AuthService {
         this.emailVerificationService = emailVerificationService;
         this.passwordResetService = passwordResetService;
         this.tokenRevocationService = tokenRevocationService;
+        this.googleTokenVerifier = googleTokenVerifier;
+        this.avatarService = avatarService;
         this.clock = clock;
+    }
+
+    /** Trả về trạng thái cấu hình Google Sign-In công khai cho frontend. */
+    public GoogleConfigResponse getGoogleConfig() {
+        boolean enabled = googleTokenVerifier != null && googleTokenVerifier.isEnabled();
+        return new GoogleConfigResponse(enabled, enabled ? googleTokenVerifier.getClientId() : "");
+    }
+
+    /**
+     * Đăng nhập hoặc đăng ký bằng Google ID Token.
+     *
+     * <p>Nếu là tài khoản mới chưa cung cấp ngày sinh, trả {@code status = NEEDS_ONBOARDING} để bảo toàn
+     * bất biến phân loại {@code MINOR}/{@code ADULT} và khóa {@code LOCKED_STRICT} cho người dưới 18 tuổi.
+     */
+    @Transactional
+    public GoogleAuthResponse authenticateWithGoogle(GoogleAuthRequest req) {
+        if (googleTokenVerifier == null || !googleTokenVerifier.isEnabled()) {
+            throw new ApiException(ErrorCode.COMMON_BAD_REQUEST, "Chức năng đăng nhập bằng Google chưa được cấu hình.");
+        }
+        GoogleTokenVerifier.GoogleIdentity identity = googleTokenVerifier.verify(req.idToken());
+        Instant now = Instant.now(clock);
+        boolean rememberMe = Boolean.TRUE.equals(req.rememberMe());
+
+        UserEntity existing = userRepository.findByGoogleSub(identity.sub())
+                .or(() -> userRepository.findByEmail(identity.email()))
+                .orElse(null);
+
+        if (existing != null) {
+            if (!existing.isActive() || existing.getAccountStatus() == AccountStatus.BANNED) {
+                throw new ApiException(ErrorCode.AUTH_ACCOUNT_BANNED);
+            }
+            if (existing.getAccountStatus() == AccountStatus.TEMP_BANNED) {
+                if (existing.getBannedUntil() != null && existing.getBannedUntil().isAfter(now)) {
+                    throw new ApiException(
+                            ErrorCode.AUTH_ACCOUNT_TEMP_BANNED,
+                            "Tài khoản đang bị tạm khóa đến " + existing.getBannedUntil(),
+                            Map.of("bannedUntil", existing.getBannedUntil().toString())
+                    );
+                }
+                existing.setTrustScore(20);
+                existing.setAccountStatus(AccountStatus.MONITORED);
+                existing.setBannedUntil(null);
+                existing.setBanReason(null);
+            }
+            if (existing.getGoogleSub() == null || existing.getGoogleSub().isBlank()) {
+                existing.setGoogleSub(identity.sub());
+            }
+            if ((existing.getAvatarObjectKey() == null || existing.getAvatarObjectKey().isBlank())
+                    && avatarService != null
+                    && identity.pictureUrl() != null) {
+                String importedAvatarKey = avatarService.tryImportGoogleAvatar(existing.getId(), identity.pictureUrl());
+                if (importedAvatarKey != null) {
+                    existing.setAvatarObjectKey(importedAvatarKey);
+                }
+            }
+            existing.setEmailVerified(true);
+            upgradeMinorIfEligible(existing);
+            existing.setLastSeenAt(now);
+            AuthResponse auth = issueTokens(userRepository.save(existing), rememberMe);
+            return new GoogleAuthResponse("AUTHENTICATED", auth.accessToken(), auth.refreshToken(), auth.userProfile(), null);
+        }
+
+        if (req.dateOfBirth() == null) {
+            String suggested = generateUniqueUsername(identity.email());
+            return new GoogleAuthResponse(
+                    "NEEDS_ONBOARDING",
+                    null,
+                    null,
+                    null,
+                    new GoogleOnboardingInfo(identity.email(), identity.displayName(), suggested)
+            );
+        }
+
+        String username = req.username() != null ? req.username().trim() : generateUniqueUsername(identity.email());
+        if (!USERNAME_PATTERN.matcher(username).matches()) {
+            throw new ApiException(
+                    ErrorCode.COMMON_BAD_REQUEST,
+                    "Tên đăng nhập gồm 3–30 ký tự chữ, số hoặc dấu gạch dưới (_)."
+            );
+        }
+        if (userRepository.findByUsername(username).isPresent()) {
+            throw new ApiException(ErrorCode.AUTH_USERNAME_EXISTS);
+        }
+
+        int age = calculateAge(req.dateOfBirth());
+        AccountType accountType = age < 18 ? AccountType.MINOR : AccountType.ADULT;
+        PersonalShield shield = accountType == AccountType.MINOR ? PersonalShield.LOCKED_STRICT : PersonalShield.ON;
+        String displayName = (req.displayName() != null && !req.displayName().isBlank())
+                ? req.displayName().trim()
+                : identity.displayName();
+        if (displayName.length() > 50) {
+            displayName = displayName.substring(0, 50).trim();
+        }
+        if (displayName.length() < 2) {
+            displayName = username;
+        }
+
+        byte[] randBytes = new byte[32];
+        SECURE_RANDOM.nextBytes(randBytes);
+        String randomPassword = Base64.getUrlEncoder().withoutPadding().encodeToString(randBytes);
+
+        UserEntity created = UserEntity.builder()
+                .username(username)
+                .displayName(displayName)
+                .email(identity.email())
+                .emailVerified(true)
+                .googleSub(identity.sub())
+                .passwordHash(passwordEncoder.encode(randomPassword))
+                .dateOfBirth(req.dateOfBirth())
+                .accountType(accountType)
+                .role(Role.USER)
+                .personalShield(shield)
+                .trustScore(100)
+                .accountStatus(AccountStatus.GOOD)
+                .lastSeenAt(now)
+                .build();
+        UserEntity saved = userRepository.save(created);
+        if (avatarService != null && identity.pictureUrl() != null) {
+            String importedAvatarKey = avatarService.tryImportGoogleAvatar(saved.getId(), identity.pictureUrl());
+            if (importedAvatarKey != null) {
+                saved.setAvatarObjectKey(importedAvatarKey);
+                saved = userRepository.save(saved);
+            }
+        }
+        log.info("Registered Google user username={} accountType={} shield={}", saved.getUsername(), accountType, shield);
+        AuthResponse auth = issueTokens(saved, rememberMe);
+        return new GoogleAuthResponse("AUTHENTICATED", auth.accessToken(), auth.refreshToken(), auth.userProfile(), null);
+    }
+
+    private String generateUniqueUsername(String email) {
+        String local = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
+        String cleaned = local.toLowerCase().replaceAll("[^a-z0-9_]", "");
+        if (cleaned.length() < 3) {
+            cleaned = (cleaned + "user").substring(0, 4);
+        }
+        if (cleaned.length() > 24) {
+            cleaned = cleaned.substring(0, 24);
+        }
+        String candidate = cleaned;
+        int attempt = 0;
+        while (userRepository.findByUsername(candidate).isPresent() && attempt < 20) {
+            int suffix = 100 + SECURE_RANDOM.nextInt(9000);
+            candidate = cleaned + suffix;
+            attempt++;
+        }
+        return candidate;
     }
 
     /**

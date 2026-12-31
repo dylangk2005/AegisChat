@@ -7,6 +7,7 @@ import { Check, Eye, EyeOff, MailCheck } from "lucide-react";
 import { apiClient, apiStorage } from "@/services/apiClient";
 import type { UserProfile } from "@/types/chat";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
 import { ONBOARDING_JUST_REGISTERED_KEY } from "@/components/chat/OnboardingCarouselModal";
 import { evaluatePasswordPolicy, PASSWORD_POLICY_ERROR } from "@/utils/passwordPolicy";
@@ -355,17 +356,26 @@ export function RegisterPage({ onLoggedIn }: RegisterPageProps) {
           </div>
         )}
 
-        <div className="mt-6">
+        <div className="mt-5">
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-gradient-to-t from-blue-600 to-blue-500 py-2.5 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
+            className="h-[44px] w-full rounded-full bg-gradient-to-t from-blue-600 to-blue-500 px-4 text-sm font-medium text-white shadow-sm transition hover:from-blue-700 hover:to-blue-600 disabled:opacity-60 cursor-pointer"
           >
             {loading ? "Đang tạo tài khoản..." : "Tạo tài khoản"}
           </button>
         </div>
 
-        <div className="mt-6 text-center text-sm text-gray-600">
+        <GoogleAuthButton
+          mode="register"
+          onAuthenticated={(profile) => {
+            onLoggedIn(profile);
+            navigate("/chat");
+          }}
+          onError={setError}
+        />
+
+        <div className="mt-4 text-center text-sm text-gray-600">
           Đã có tài khoản?{" "}
           <Link to="/login" className="font-medium text-gray-900 underline hover:no-underline">
             Đăng nhập

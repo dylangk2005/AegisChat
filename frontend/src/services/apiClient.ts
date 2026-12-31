@@ -168,6 +168,24 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify({ usernameOrEmail, password, rememberMe })
     }),
+  getGoogleAuthConfig: () =>
+    request<{ enabled: boolean; clientId: string }>("/api/v1/auth/google/config"),
+  googleAuth: (payload: {
+    idToken: string;
+    rememberMe?: boolean;
+    dateOfBirth?: string;
+    username?: string;
+    displayName?: string;
+  }) =>
+    request<{
+      status: "AUTHENTICATED" | "NEEDS_ONBOARDING";
+      accessToken?: string | null;
+      userProfile?: UserProfile | null;
+      onboarding?: { email: string; displayName: string; suggestedUsername: string } | null;
+    }>("/api/v1/auth/google", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
   refreshSession: performRefresh,
   logout: async (): Promise<void> => {
     try {

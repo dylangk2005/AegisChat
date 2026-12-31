@@ -43,6 +43,9 @@ public class UserEntity {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 
+    @Column(name = "google_sub", unique = true, length = 64)
+    private String googleSub;
+
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 

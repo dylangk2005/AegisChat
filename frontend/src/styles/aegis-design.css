@@ -1978,3 +1978,38 @@ body[data-mode="dark"] .receipt-popover {
     transform: none !important;
   }
 }
+
+/* ==================== FULL-SCREEN GOOGLE ONBOARDING ==================== */
+@keyframes gOnboardFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes gOnboardSlideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.g-onboard-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  animation: gOnboardFadeIn .22s ease-out;
+}
+.g-onboard-step {
+  animation: gOnboardSlideUp .32s var(--ease-spring) both;
+}
+.g-onboard-stagger-1 { animation: gOnboardSlideUp .36s var(--ease-spring) 40ms both; }
+.g-onboard-stagger-2 { animation: gOnboardSlideUp .38s var(--ease-spring) 120ms both; }
+.g-onboard-stagger-3 { animation: gOnboardSlideUp .40s var(--ease-spring) 200ms both; }
+@media (prefers-reduced-motion: reduce) {
+  .g-onboard-screen,
+  .g-onboard-step,
+  .g-onboard-stagger-1,
+  .g-onboard-stagger-2,
+  .g-onboard-stagger-3 {
+    animation-duration: 1ms !important;
+    transform: none !important;
+  }
+}

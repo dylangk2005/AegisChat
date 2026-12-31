@@ -18,6 +18,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     Optional<UserEntity> findByEmail(String email);
 
+    Optional<UserEntity> findByGoogleSub(String googleSub);
+
     @Query("SELECT u FROM UserEntity u WHERE LOWER(u.username) = LOWER(:login) OR LOWER(u.email) = LOWER(:login)")
     Optional<UserEntity> findByUsernameOrEmail(@Param("login") String login);
 

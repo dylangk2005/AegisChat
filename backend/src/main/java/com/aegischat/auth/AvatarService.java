@@ -12,7 +12,11 @@ import io.minio.RemoveObjectArgs;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -109,6 +113,54 @@ public class AvatarService {
         // [SECURITY] Fail-closed: chỉ cho lưu ảnh khi AI xác nhận SAFE
         moderateSynchronously(bytes);
         return detected;
+    }
+
+    /**
+     * Tải best-effort ảnh đại diện từ Google ({@code *.googleusercontent.com}), kiểm tra magic bytes,
+     * chạy AI kiểm duyệt đồng bộ ({@code SAFE}) rồi lưu lên MinIO. Trả về {@code null} nếu lỗi hoặc không an toàn
+     * để không bao giờ chặn luồng đăng nhập Google.
+     */
+    public String tryImportGoogleAvatar(UUID userId, String pictureUrl) {
+        if (userId == null || pictureUrl == null || pictureUrl.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(pictureUrl.trim());
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+            String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+            if (!"https".equals(scheme) || !host.endsWith(".googleusercontent.com")) {
+                return null;
+            }
+
+            HttpClient client = HttpClient.newBuilder()
+                    .version(HttpClient.Version.HTTP_1_1)
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .connectTimeout(Duration.ofSeconds(4))
+                    .build();
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return null;
+            }
+            byte[] bytes = response.body();
+            if (bytes == null || bytes.length == 0 || bytes.length > MAX_AVATAR_BYTES) {
+                return null;
+            }
+            ValidatedImage detected = detectFormat(bytes);
+            if (detected == null) {
+                return null;
+            }
+            // [SECURITY] Vẫn bắt buộc qua AI kiểm duyệt SAFE trước khi lưu ảnh đại diện
+            moderateSynchronously(bytes);
+            String objectName = "avatars/" + userId + "/" + UUID.randomUUID() + "." + detected.extension();
+            return putImageObject(objectName, detected);
+        } catch (Exception ex) {
+            log.warn("Skipped importing Google avatar for userId={}: {}", userId, ex.getMessage());
+            return null;
+        }
     }
 
     /** Tải byte ảnh đã duyệt SAFE lên MinIO và trả về khóa {@code bucket/objectName}. */

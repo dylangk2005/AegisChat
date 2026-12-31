@@ -128,4 +128,31 @@ public final class AuthDtos {
             String refreshToken,
             UserProfileDto userProfile
     ) {}
+
+    public record GoogleAuthRequest(
+            @NotBlank String idToken,
+            Boolean rememberMe,
+            LocalDate dateOfBirth,
+            String username,
+            String displayName
+    ) {}
+
+    public record GoogleOnboardingInfo(
+            String email,
+            String displayName,
+            String suggestedUsername
+    ) {}
+
+    public record GoogleAuthResponse(
+            String status,
+            String accessToken,
+            String refreshToken,
+            UserProfileDto userProfile,
+            GoogleOnboardingInfo onboarding
+    ) {}
+
+    public record GoogleConfigResponse(
+            boolean enabled,
+            String clientId
+    ) {}
 }
