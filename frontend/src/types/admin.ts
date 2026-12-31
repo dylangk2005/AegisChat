@@ -35,7 +35,10 @@ export interface ModelVersionItem {
   macroF1Score?: number | null;
   falsePositiveRate?: number | null;
   avgLatencyMs?: number | null;
-  confusionMatrix?: Record<string, Record<string, number>> | null;
+  confusionMatrix?:
+    | { labels?: string[]; matrix?: number[][] }
+    | Record<string, Record<string, number>>
+    | null;
   isActive: boolean;
   deployStatus: "TRAINING" | "VALIDATED" | "DEPLOYED" | "REJECTED" | "ROLLED_BACK";
   createdAt: string;
@@ -68,4 +71,25 @@ export interface AdminUserItem extends UserSearchItem {
   accountStatus: AccountStatus;
   bannedUntil?: string | null;
   banReason?: string | null;
+}
+
+export interface TrainingSamplesSummary {
+  readyCount: number;
+  minRequired: number;
+  byLabel: Record<string, number>;
+  bySource: Record<string, number>;
+  uploadedCount?: number;
+}
+
+export interface TrainingSampleItem {
+  id: string;
+  ticketId?: string | null;
+  mongoMessageId: string;
+  mediaObjectKey: string;
+  previewUrl?: string | null;
+  groundTruthLabel: string;
+  sampleSource: "APPEAL" | "UNCERTAINTY_FLAG" | "VIDEO_FRAME" | "ADMIN_UPLOAD" | string;
+  sampleWeight: number;
+  status: string;
+  createdAt: string;
 }

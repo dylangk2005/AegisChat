@@ -4,7 +4,7 @@
  */
 import type { AuthResponse, ChatRoom, FolderStatus, FriendshipItem, PresenceStatus, RegisterResponse, RoomMemberProfile, UserProfile, UserSearchItem } from "@/types/chat";
 import type { ChatMessageView, TrustScoreLogItem } from "@/types/moderation";
-import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem } from "@/types/admin";
+import type { AdminUserItem, AiGlobalConfig, AuditLogItem, ModelVersionItem, ModerationTicketItem, TrainingSampleItem, TrainingSamplesSummary } from "@/types/admin";
 
 const LEGACY_ACCESS_TOKEN_KEY = "aegis_access_token";
 const LEGACY_REFRESH_TOKEN_KEY = "aegis_refresh_token";
@@ -379,9 +379,11 @@ export const apiClient = {
   listTickets: (status?: string) =>
     request<ModerationTicketItem[]>(status ? `/api/v1/admin/tickets?status=${status}` : "/api/v1/admin/tickets"),
   getTicketDetail: (id: string) =>
-    request<{ ticket: ModerationTicketItem; message: ChatMessageView | null }>(`/api/v1/admin/tickets/${id}`),
+    request<{ ticket: ModerationTicketItem; message: ChatMessageView | null; roomName?: string | null }>(`/api/v1/admin/tickets/${id}`),
   claimTicket: (id: string) =>
     request<ModerationTicketItem>(`/api/v1/admin/tickets/${id}/claim`, { method: "POST" }),
+  unclaimTicket: (id: string) =>
+    request<ModerationTicketItem>(`/api/v1/admin/tickets/${id}/unclaim`, { method: "POST" }),
   resolveTicket: (
     id: string,
     payload: {
@@ -419,6 +421,27 @@ export const apiClient = {
       body: JSON.stringify(payload)
     }),
   listModels: () => request<ModelVersionItem[]>("/api/v1/super-admin/ai/models"),
+  listTrainingSamples: () => request<TrainingSampleItem[]>("/api/v1/super-admin/ai/samples"),
+  getTrainingSamplesSummary: () => request<TrainingSamplesSummary>("/api/v1/super-admin/ai/samples/summary"),
+  updateTrainingSampleLabel: (sampleId: string, groundTruthLabel: string) =>
+    request<TrainingSamplesSummary>(`/api/v1/super-admin/ai/samples/${sampleId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ groundTruthLabel })
+    }),
+  deleteTrainingSample: (sampleId: string) =>
+    request<TrainingSamplesSummary>(`/api/v1/super-admin/ai/samples/${sampleId}`, {
+      method: "DELETE"
+    }),
+  uploadTrainingSamples: (files: File[], groundTruthLabel: string, sampleWeight = 1.5) => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    form.append("groundTruthLabel", groundTruthLabel);
+    form.append("sampleWeight", String(sampleWeight));
+    return request<TrainingSamplesSummary>("/api/v1/super-admin/ai/samples", {
+      method: "POST",
+      body: form
+    });
+  },
   triggerRetrain: (targetVersionTag?: string) =>
     request<Record<string, unknown>>("/api/v1/super-admin/ai/retrain", {
       method: "POST",
