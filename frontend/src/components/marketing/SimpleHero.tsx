@@ -123,13 +123,21 @@ const INITIAL_MESSAGES: Record<RoomId, ChatMsg[]> = {
       time: "19:41",
     },
     {
+      id: "f4a",
+      sender: "them",
+      name: "Hoàng Nam",
+      avatar: "/images/simple/avatar-03.jpg",
+      text: "Đoạn đầu phố vừa có xô xát, mọi người né sang đường khác nhé!",
+      time: "19:42",
+    },
+    {
       id: "f4",
       sender: "them",
       name: "Hoàng Nam",
       avatar: "/images/simple/avatar-03.jpg",
       kind: "shielded-image",
-      imageSrc: "/images/simple/demo-street.jpg",
-      imageAlt: "Đường phố trời mưa buổi tối",
+      imageSrc: "/images/simple/demo-scuffle.jpg",
+      imageAlt: "Cảnh xô xát ngoài đường phố buổi tối",
       time: "19:42",
     },
   ],
@@ -568,7 +576,7 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                                       Ảnh này đã bị ẩn
                                     </p>
                                     <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
-                                      Bị ẩn vì có thể chứa nội dung bạo lực.
+                                      Bị ẩn vì có thể chứa cảnh xô xát hoặc bạo lực.
                                     </p>
                                   </div>
                                 </div>
@@ -621,13 +629,13 @@ export function SimpleHero({ user }: SimpleHeroProps) {
                                           <EyeOff className="h-4 w-4" />
                                         </span>
                                         <p className="max-w-[220px] text-[11.5px] leading-relaxed text-slate-200">
-                                          Bị ẩn vì có thể chứa nội dung bạo lực.
+                                          Bị ẩn vì có thể chứa cảnh xô xát hoặc bạo lực.
                                         </p>
                                       </div>
 
                                       <div className="flex items-center">
                                         <span className="text-[11px] font-medium text-slate-300">
-                                          Báo cáo nhầm
+                                          Khiếu nại
                                         </span>
                                       </div>
                                     </div>

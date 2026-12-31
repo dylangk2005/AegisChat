@@ -669,10 +669,123 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
   const [savingNicknameId, setSavingNicknameId] = useState<string | null>(null);
   const roomAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const [blockStrangers, setBlockStrangers] = useState(!user.allowStrangerMessages);
-  const [notifEnabled, setNotifEnabled] = useState(true);
-  const [notifSound, setNotifSound] = useState(true);
-  const [notifPreview, setNotifPreview] = useState(true);
+  const notifStorageKey = `aegis_notif_prefs_${user.id}`;
+  const loadNotifPrefs = () => {
+    try {
+      const raw = localStorage.getItem(notifStorageKey);
+      if (!raw) return { enabled: true, sound: true, preview: true };
+      const parsed = JSON.parse(raw) as Partial<{ enabled: boolean; sound: boolean; preview: boolean }>;
+      return {
+        enabled: parsed.enabled !== false,
+        sound: parsed.sound !== false,
+        preview: parsed.preview !== false
+      };
+    } catch {
+      return { enabled: true, sound: true, preview: true };
+    }
+  };
+  const [notifEnabled, setNotifEnabled] = useState(() => loadNotifPrefs().enabled);
+  const [notifSound, setNotifSound] = useState(() => loadNotifPrefs().sound);
+  const [notifPreview, setNotifPreview] = useState(() => loadNotifPrefs().preview);
+  const [incomingNotif, setIncomingNotif] = useState<{
+    roomId: string;
+    title: string;
+    body: string;
+    avatarText: string;
+  } | null>(null);
+  const notifPrefsRef = useRef({ enabled: notifEnabled, sound: notifSound, preview: notifPreview });
+  const notifTimerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const allRoomsRef = useRef<ChatRoom[]>([]);
+  const restrictedRoomIdsRef = useRef<Set<string>>(new Set());
   const [blockedUsers, setBlockedUsers] = useState<UserSearchItem[]>([]);
+
+  useEffect(() => {
+    const prefs = { enabled: notifEnabled, sound: notifSound, preview: notifPreview };
+    notifPrefsRef.current = prefs;
+    try {
+      localStorage.setItem(notifStorageKey, JSON.stringify(prefs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [notifEnabled, notifSound, notifPreview, notifStorageKey]);
+
+  useEffect(() => {
+    return () => {
+      if (notifTimerRef.current !== null) {
+        window.clearTimeout(notifTimerRef.current);
+      }
+    };
+  }, []);
+
+  const playNotificationChime = useCallback(() => {
+    try {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtor();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => undefined);
+      }
+      const now = ctx.currentTime;
+      const playTone = (freq: number, start: number, dur: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.07, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      };
+      playTone(880, now, 0.09);
+      playTone(1174.66, now + 0.08, 0.14);
+    } catch {
+      // browser autoplay policy or audio unavailable
+    }
+  }, []);
+
+  const triggerIncomingNotification = useCallback(
+    (roomId: string, senderName: string, previewText: string) => {
+      const prefs = notifPrefsRef.current;
+      if (!prefs.enabled) return;
+      const matched = allRoomsRef.current.find((r) => r.id === roomId);
+      if (matched?.isMuted || restrictedRoomIdsRef.current.has(roomId)) return;
+
+      if (prefs.sound) {
+        playNotificationChime();
+      }
+      const title = prefs.preview ? senderName : "AegisChat";
+      const body = prefs.preview ? (previewText || "Đã gửi một tin nhắn mới") : "Bạn có tin nhắn mới";
+      setIncomingNotif({ roomId, title, body, avatarText: initials(senderName) });
+      if (notifTimerRef.current !== null) {
+        window.clearTimeout(notifTimerRef.current);
+      }
+      notifTimerRef.current = window.setTimeout(() => {
+        setIncomingNotif(null);
+      }, 4500);
+
+      if (document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
+        try {
+          const nativeNotif = new Notification(title, { body });
+          nativeNotif.onclick = () => {
+            window.focus();
+            nativeNotif.close();
+          };
+        } catch {
+          // ignore desktop notification errors
+        }
+      }
+    },
+    [playNotificationChime]
+  );
 
   // Right Tabs & Filter
   const [rightTabIdx, setRightTabIdx] = useState<number>(0);
@@ -691,6 +804,11 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
 
   // Core Data
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
+
+  useEffect(() => {
+    allRoomsRef.current = [...rooms, ...requestRooms, ...archivedRooms, ...restrictedRooms];
+    restrictedRoomIdsRef.current = new Set(restrictedRooms.map((r) => r.id));
+  }, [rooms, requestRooms, archivedRooms, restrictedRooms]);
   const [friends, setFriends] = useState<FriendshipItem[]>([]);
   const [incomingReqs, setIncomingReqs] = useState<FriendshipItem[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<FriendshipItem[]>([]);
@@ -1292,6 +1410,23 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             setRequestRooms(bumpUnread);
             setArchivedRooms(bumpUnread);
             setRestrictedRooms(bumpUnread);
+          }
+        }
+        if (eventType === "NEW_MESSAGE_TEXT" || eventType === "MODERATION_UPDATED") {
+          const msgObj = payload.message as Record<string, unknown> | undefined;
+          const effectiveSenderId = eventSenderId || String(msgObj?.senderId ?? "");
+          const isViewingSameRoom =
+            Boolean(selectedRoom) && eventRoomId === selectedRoom?.id && document.visibilityState === "visible";
+          if (eventRoomId && effectiveSenderId && effectiveSenderId !== user.id && !isViewingSameRoom) {
+            const targetRoom = allRoomsRef.current.find((r) => r.id === eventRoomId);
+            const displayTitle = targetRoom?.name || "Tin nhắn mới";
+            const previewText =
+              eventType === "NEW_MESSAGE_TEXT"
+                ? String(payload.previewText ?? "").trim()
+                : msgObj?.messageType === "VIDEO"
+                  ? "Đã gửi một video"
+                  : "Đã gửi một ảnh";
+            triggerIncomingNotification(eventRoomId, displayTitle, previewText);
           }
         }
       });
@@ -3795,14 +3930,22 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                     type="button"
                     className={`switch-btn ${notifEnabled ? "on" : ""}`}
                     onClick={() => {
-                      setNotifEnabled((v) => !v);
-                      showZoneNotice("left", !notifEnabled ? "Đã bật thông báo tin nhắn." : "Đã tắt thông báo tin nhắn.", "info");
+                      const next = !notifEnabled;
+                      setNotifEnabled(next);
+                      if (next && "Notification" in window && Notification.permission === "default") {
+                        void Notification.requestPermission().catch(() => undefined);
+                      }
+                      showZoneNotice(
+                        "left",
+                        next ? "Đã bật thông báo tin nhắn." : "Đã tắt thông báo tin nhắn.",
+                        "info"
+                      );
                     }}
                   >
                     <span className="switch-knob" />
                   </button>
                 </div>
-                <div className="switch-list-row">
+                <div className="switch-list-row" style={{ opacity: notifEnabled ? 1 : 0.55 }}>
                   <div>
                     <div className="font-semibold text-[13px]">Âm thanh thông báo</div>
                     <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
@@ -3811,13 +3954,23 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </div>
                   <button
                     type="button"
-                    className={`switch-btn ${notifSound ? "on" : ""}`}
-                    onClick={() => setNotifSound((v) => !v)}
+                    disabled={!notifEnabled}
+                    className={`switch-btn ${!notifEnabled ? "locked" : notifSound ? "on" : ""}`}
+                    onClick={() => {
+                      const next = !notifSound;
+                      setNotifSound(next);
+                      if (next) playNotificationChime();
+                      showZoneNotice(
+                        "left",
+                        next ? "Đã bật âm thanh thông báo." : "Đã tắt âm thanh thông báo.",
+                        "info"
+                      );
+                    }}
                   >
                     <span className="switch-knob" />
                   </button>
                 </div>
-                <div className="switch-list-row">
+                <div className="switch-list-row" style={{ opacity: notifEnabled ? 1 : 0.55 }}>
                   <div>
                     <div className="font-semibold text-[13px]">Hiển thị nội dung tin nhắn</div>
                     <div className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
@@ -3826,8 +3979,17 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
                   </div>
                   <button
                     type="button"
-                    className={`switch-btn ${notifPreview ? "on" : ""}`}
-                    onClick={() => setNotifPreview((v) => !v)}
+                    disabled={!notifEnabled}
+                    className={`switch-btn ${!notifEnabled ? "locked" : notifPreview ? "on" : ""}`}
+                    onClick={() => {
+                      const next = !notifPreview;
+                      setNotifPreview(next);
+                      showZoneNotice(
+                        "left",
+                        next ? "Đã bật xem trước nội dung thông báo." : "Đã ẩn nội dung trên thông báo.",
+                        "info"
+                      );
+                    }}
                   >
                     <span className="switch-knob" />
                   </button>
@@ -6451,6 +6613,52 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
           </div>
         );
       })()}
+
+      {incomingNotif && (
+        <div
+          role="button"
+          tabIndex={0}
+          className="chat-notif-toast"
+          onClick={() => {
+            const target = allRoomsRef.current.find((r) => r.id === incomingNotif.roomId);
+            if (target) {
+              const folder: FolderStatus = requestRooms.some((r) => r.id === target.id)
+                ? "REQUEST"
+                : archivedRooms.some((r) => r.id === target.id)
+                  ? "ARCHIVED"
+                  : "INBOX";
+              setPortalOpen(false);
+              handleSelectRoom(target, folder);
+            }
+            setIncomingNotif(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIncomingNotif(null);
+            }
+          }}
+        >
+          <div className="chat-notif-icon">{incomingNotif.avatarText}</div>
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-[13px] truncate">{incomingNotif.title}</div>
+            <div className="text-xs truncate mt-0.5" style={{ color: "var(--text-secondary)" }}>
+              {incomingNotif.body}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="chat-notif-close"
+            aria-label="Đóng thông báo"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIncomingNotif(null);
+            }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

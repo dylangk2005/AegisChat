@@ -37,11 +37,14 @@ public class ChatStompController {
                         "message", doc
                 )
         );
+        String rawText = doc.getTextContent() != null ? doc.getTextContent().trim() : "";
+        String previewText = rawText.length() > 100 ? rawText.substring(0, 100) + "…" : rawText;
         Map<String, Object> roomEvent = Map.of(
                 "eventType", "NEW_MESSAGE_TEXT",
                 "roomId", payload.roomId().toString(),
                 "senderId", senderId.toString(),
-                "createdAt", doc.getCreatedAt().toString()
+                "createdAt", doc.getCreatedAt().toString(),
+                "previewText", previewText
         );
         for (UUID memberId : roomService.listRoomMemberIds(payload.roomId())) {
             messagingTemplate.convertAndSendToUser(
