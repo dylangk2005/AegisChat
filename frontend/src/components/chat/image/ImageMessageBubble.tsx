@@ -163,7 +163,7 @@ export function ImageMessageBubble({
                 onAppealOrReport(message, "FALSE_POSITIVE_APPEAL");
               }}
             >
-              Báo cáo nhầm
+              Khiếu nại
             </button>
           </div>
         </div>
@@ -183,7 +183,7 @@ export function ImageMessageBubble({
                 );
               }}
             >
-              {status === "BLURRED" ? "Báo cáo nhầm" : "Báo cáo"}
+              {status === "BLURRED" ? "Khiếu nại" : "Báo cáo"}
             </button>
           ) : (
             <span />

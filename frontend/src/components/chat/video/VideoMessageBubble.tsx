@@ -168,7 +168,7 @@ export function VideoMessageBubble({
                   onAppealOrReport(message, "FALSE_POSITIVE_APPEAL");
                 }}
               >
-                Báo cáo nhầm
+                Khiếu nại
               </button>
             </div>
           </div>
@@ -202,7 +202,7 @@ export function VideoMessageBubble({
                   );
                 }}
               >
-                {status === "BLURRED" ? "Báo cáo nhầm" : "Báo cáo"}
+                {status === "BLURRED" ? "Khiếu nại" : "Báo cáo"}
               </button>
             )}
           </div>

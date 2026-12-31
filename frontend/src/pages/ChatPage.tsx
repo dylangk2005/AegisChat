@@ -30,6 +30,7 @@ import {
   Image as ImageIcon,
   Info,
   KeyRound,
+  LayoutDashboard,
   Link2,
   Lock,
   LogOut,
@@ -6070,7 +6071,7 @@ export function ChatPage({ user, darkMode, onToggleDark, onUserUpdated, onLogout
             }}
           >
             <span className="popover-left">
-              <Check className="h-4 w-4" />
+              <LayoutDashboard className="h-4 w-4" />
               <span>Quản trị hệ thống</span>
             </span>
             {adminPendingCount > 0 && <span className="pill-count muted">{adminPendingCount}</span>}
