@@ -64,3 +64,17 @@ def test_gradcam_engine_mock_overlay_and_bbox_within_bounds() -> None:
     x1, y1, x2, y2 = out.activation_bbox  # type: ignore[misc]
     assert 0 <= x1 < x2 < 200
     assert 0 <= y1 < y2 < 150
+
+
+def test_class_tiered_blocking_for_trusted_vs_untrusted_senders() -> None:
+    cfg = GlobalConfigPayload()
+
+    fighting_high = ClassProbabilities(Safe=0.06, Blood_Gore=0.0, Weapon_Threat=0.0, Fighting_Assault=0.94)
+    assert evaluate_dynamic_decision(fighting_high, sender_trust_score=81, config=cfg).action == "BLURRED"
+    assert evaluate_dynamic_decision(fighting_high, sender_trust_score=35, config=cfg).action == "BLOCKED"
+
+    weapon_high = ClassProbabilities(Safe=0.04, Blood_Gore=0.0, Weapon_Threat=0.96, Fighting_Assault=0.0)
+    assert evaluate_dynamic_decision(weapon_high, sender_trust_score=81, config=cfg).action == "BLURRED"
+
+    blood_high = ClassProbabilities(Safe=0.08, Blood_Gore=0.92, Weapon_Threat=0.0, Fighting_Assault=0.0)
+    assert evaluate_dynamic_decision(blood_high, sender_trust_score=81, config=cfg).action == "BLOCKED"
