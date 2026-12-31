@@ -125,7 +125,7 @@ const seedDocs = [
         Weapon_Threat: 0.62,
         Fighting_Assault: 0.03
       },
-      violation_score: 0.62,
+      violation_score: 0.69,
       entropy_uncertainty: 0.58,
       margin_confidence: 0.24,
       is_uncertain_flagged: false,
@@ -167,7 +167,7 @@ const seedDocs = [
         Weapon_Threat: 0.07,
         Fighting_Assault: 0.06
       },
-      violation_score: 0.51,
+      violation_score: 0.61,
       entropy_uncertainty: 0.89,
       margin_confidence: 0.09,
       is_uncertain_flagged: true,
@@ -183,14 +183,14 @@ const seedDocs = [
     created_at: minsAgo(35),
     updated_at: minsAgo(35)
   },
-  // Image doc #3: BLURRED + FALSE_POSITIVE_APPEAL (matches ticket 6666...0002 PENDING)
+  // Image doc #3: BLOCKED (Blood_Gore >= 0.80) + FALSE_POSITIVE_APPEAL (matches ticket 6666...0002 PENDING)
   {
     _id: '44444444-4444-4444-8444-000000000012',
     room_id: '22222222-2222-4222-8222-000000000001',
     sender_id: '11111111-1111-4111-8111-000000000004', // tam
     message_type: 'IMAGE',
-    moderation_status: 'BLURRED',
-    text_content: 'Mọi người xem đĩa mỳ Ý sốt cà chua mình mới nấu nè (bị nhận diện nhầm)',
+    moderation_status: 'BLOCKED',
+    text_content: 'Mọi người xem đĩa mỳ Ý sốt cà chua mình mới nấu nè (bị chặn nhầm do nhận diện nhầm máu me)',
     extracted_links: [],
     media_payload: {
       raw_object_key: 'raw-media/seed/seed-pasta.jpg',
@@ -204,14 +204,14 @@ const seedDocs = [
       predicted_class: 'Blood_Gore',
       dominant_violation_class: 'Blood_Gore',
       probabilities: {
-        Safe: 0.34,
-        Blood_Gore: 0.53,
-        Weapon_Threat: 0.08,
-        Fighting_Assault: 0.05
+        Safe: 0.08,
+        Blood_Gore: 0.86,
+        Weapon_Threat: 0.04,
+        Fighting_Assault: 0.02
       },
-      violation_score: 0.57,
-      entropy_uncertainty: 0.68,
-      margin_confidence: 0.19,
+      violation_score: 0.989,
+      entropy_uncertainty: 0.40,
+      margin_confidence: 0.78,
       is_uncertain_flagged: false,
       applied_context: {
         dynamic_theta_blur: 0.45,

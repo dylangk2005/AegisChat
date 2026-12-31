@@ -80,9 +80,9 @@ VALUES (
     'v1.0.0',
     'active-learning/models/model_v1.0.onnx',
     'active-learning/models/model_v1.0.pth',
-    2400, 0,
-    0.9120, 0.0410, 28.50,
-    '{"labels":["Safe","Blood_Gore","Weapon_Threat","Fighting_Assault"],"matrix":[[180,3,2,1],[4,162,5,3],[2,4,166,2],[3,4,3,164]]}'::jsonb,
+    3299, 0,
+    0.9405, 0.1056, 9.75,
+    '{"labels":["Safe","Blood_Gore","Weapon_Threat","Fighting_Assault"],"matrix":[[161,4,8,7],[5,167,1,1],[5,2,161,0],[5,1,3,174]]}'::jsonb,
     TRUE,
     'DEPLOYED',
     '11111111-1111-4111-8111-000000000001'
@@ -95,9 +95,9 @@ INSERT INTO trust_score_logs (
     predicted_label, delta_score, score_after, log_status, created_at
 )
 VALUES
-    ('55555555-5555-4555-8555-000000000001', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'AUTO_BLOCKED',              'Weapon_Threat',    -15, 85, 'APPLIED', NOW() - INTERVAL '18 hours'),
-    ('55555555-5555-4555-8555-000000000002', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'AUTO_BLOCKED',              'Fighting_Assault', -25, 60, 'APPLIED', NOW() - INTERVAL '10 hours'),
-    ('55555555-5555-4555-8555-000000000003', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'ADMIN_CONFIRMED_VIOLATION', 'Blood_Gore',       -18, 42, 'APPLIED', NOW() - INTERVAL '4 hours'),
+    ('55555555-5555-4555-8555-000000000001', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'AUTO_BLOCKED',              'Blood_Gore',       -15, 85, 'APPLIED', NOW() - INTERVAL '18 hours'),
+    ('55555555-5555-4555-8555-000000000002', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'ADMIN_CONFIRMED_VIOLATION', 'Fighting_Assault', -25, 60, 'APPLIED', NOW() - INTERVAL '10 hours'),
+    ('55555555-5555-4555-8555-000000000003', '11111111-1111-4111-8111-000000000008', NULL, NULL, 'ADMIN_CONFIRMED_VIOLATION', 'Weapon_Threat',    -18, 42, 'APPLIED', NOW() - INTERVAL '4 hours'),
     ('55555555-5555-4555-8555-000000000004', '11111111-1111-4111-8111-000000000003', NULL, NULL, 'WEEKLY_RECOVERY', NULL, 5, 96, 'APPLIED', NOW() - INTERVAL '2 days'),
     ('55555555-5555-4555-8555-000000000005', '11111111-1111-4111-8111-000000000003', '22222222-2222-4222-8222-000000000001', '44444444-4444-4444-8444-000000000013', 'APPEAL_APPROVED', 'Weapon_Threat', 0, 96, 'APPLIED', NOW() - INTERVAL '1 hour')
 ON CONFLICT (id) DO NOTHING;
@@ -128,7 +128,7 @@ VALUES
         '11111111-1111-4111-8111-000000000004',
         'FALSE_POSITIVE_APPEAL', 'IMAGE', 'Blood_Gore', NULL,
         'PENDING', NULL, NULL,
-        'Ảnh đĩa mỳ Ý sốt cà chua bị nhận diện nhầm',
+        'Ảnh đĩa mỳ Ý sốt cà chua bị chặn nhầm (Blood_Gore >= 0.80)',
         NOW() - INTERVAL '25 minutes', NULL
     ),
     (
