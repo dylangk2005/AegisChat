@@ -4,7 +4,7 @@ level: L2
 owner: hai
 status: approved
 approved_by: hai
-updated: 2026-12-15
+updated: 2027-01-01
 superseded_by: null
 ---
 # F04: Vòng lặp Học Chủ động (`Active Learning`) & Live Head-Retrain (`v1.0 → v1.1`)
@@ -18,9 +18,11 @@ superseded_by: null
 Cho phép `SUPER_ADMIN` kích hoạt huấn luyện lại trực tiếp lớp đầu ra (**Live Head-Retrain**) trên các mẫu thực tế do `ADMIN` đã gán nhãn chuẩn (`TRAINING_SAMPLES`) trong ~15–30 giây, tự động kiểm định trên **Golden Test Set**, xuất `.onnx` mới và **Hot-Reload** (hoặc **Rollback**) không cần tắt server.
 
 ## 2. Luồng xử lý
-1. **Thu thập mẫu (`TRAINING_SAMPLES`):**
-   - Từ `APPEAL` hoặc `UNCERTAIN_AUTO_FLAG` / `VIDEO_FRAME` sau khi `ADMIN` duyệt và chọn `ground_truth_label` (`sample_weight = 2.0` cho ca từng đoán sai).
-   - `SUPER_ADMIN` duyệt danh sách `PENDING_CURATION` → chuyển thành `READY_FOR_TRAIN`.
+1. **Thu thập & Quản lý mẫu (`TRAINING_SAMPLES`):**
+   - Từ `APPEAL`, `PREMOD_HOLD`, `UNCERTAIN_AUTO_FLAG` hoặc `VIDEO_FRAME` sau khi `ADMIN` duyệt và chọn `ground_truth_label` (`sample_weight = 2.0` cho ca từng đoán sai). Riêng `VIDEO` lưu `evidence_frame_key` (`.webp` tại khung vi phạm nặng nhất) thay vì file `.mp4` gốc.
+   - Hỗ trợ `SUPER_ADMIN` tải ảnh mẫu thủ công (`POST /api/v1/super-admin/ai/samples`, `sample_source = ADMIN_UPLOAD`, gắn nhãn riêng cho từng ảnh, lưu vào `active-learning/manual/`).
+   - Cung cấp đầy đủ CRUD trên hàng đợi mẫu: xem danh sách & thống kê (`GET .../samples`, `GET .../summary`), sửa nhãn/trạng thái (`PATCH .../samples/{sampleId}`), xóa mẫu lỗi (`DELETE .../samples/{sampleId}`).
+   - Mô hình nền `v1.0.0` đã nạp thực tế trên MinIO (`active-learning/models/model_v1.0.onnx` & `model_v1.0.pth`) với số liệu đo thật: `Macro-F1 = 94.05%`, `FPR = 10.56%`, tốc độ `9.75 ms/ảnh` trên CPU (`core_sample_count = 3299`).
 2. **Kích hoạt Retrain (`POST /api/v1/super-admin/ai/retrain` → `POST /internal/v1/retrain`):**
    - Yêu cầu tối thiểu `>= 10` mẫu `READY_FOR_TRAIN` (tránh overfit cục bộ khi mới có vài ảnh). Spring Boot gom các mẫu `READY_FOR_TRAIN`, gọi FastAPI kèm `X-Internal-Api-Key`.
    - FastAPI tải các mẫu mới từ MinIO (`active-learning` / `raw-media`) và trộn với **Core Replay Buffer** theo tỷ lệ **70% mẫu mới + 30% mẫu gốc cũ** để chống *Catastrophic Forgetting*.
@@ -36,7 +38,7 @@ Cho phép `SUPER_ADMIN` kích hoạt huấn luyện lại trực tiếp lớp đ
 - **Output:** `RetrainResponse { status, versionTag, onnxObjectKey, pthObjectKey, coreSampleCount, newSampleCount, macroF1Score, falsePositiveRate, avgLatencyMs, confusionMatrix }`.
 
 ## 4. Edge Cases
-- Chưa có file `.pth` hoặc Replay Buffer trên máy (hoặc đang ở chế độ `mock`): trả kết quả mô phỏng cấu trúc hợp lệ kèm cảnh báo rõ để tránh crash demo, đồng thời ghi log trạng thái.
+- Nếu chưa có đủ mẫu thực tế trên máy (hoặc đang ở chế độ `mock`): trả kết quả mô phỏng cấu trúc hợp lệ kèm cảnh báo rõ để tránh crash demo, đồng thời ghi log trạng thái. Backend cũng không còn fallback giả lập `88.00%`/`2.10%` trên giao diện — mọi metric hiển thị từ `MODEL_VERSIONS` thật (kèm switcher Ma trận nhầm lẫn 4×4 theo phiên bản).
 - Hai `SUPER_ADMIN` bấm Retrain cùng lúc: khóa bằng `retrain_in_progress` mutex (`409 Conflict` nếu đang chạy).
 - Golden Test Set bị rỗng → từ chối deploy (`REJECTED_KEEP_CURRENT`), không bao giờ ghi đè model đang chạy bằng model chưa kiểm định.
 

@@ -4,7 +4,7 @@ level: L1
 owner: hai
 status: approved
 approved_by: hai
-updated: 2026-12-17
+updated: 2027-01-01
 superseded_by: null
 ---
 # L1-03: Hợp đồng Giao tiếp REST API, RabbitMQ & WebSocket STOMP
@@ -22,7 +22,10 @@ superseded_by: null
 | `POST /api/v1/auth/register` | Public | `{ username, email, password, dateOfBirth }` → Tự phân loại `MINOR` (`<18`) / `ADULT` (`>=18`); trả `201` + JWT pair + user profile. |
 | `POST /api/v1/auth/login` | Public | `{ usernameOrEmail, password }` → Trả `403 Forbidden` `{ accountStatus, bannedUntil, banReason }` nếu `BANNED` hoặc `TEMP_BANNED` chưa hết hạn; nếu `TEMP_BANNED` đã hết hạn (`banned_until <= NOW()`), tự động mở khóa về `trust_score = 20`, `account_status = MONITORED`. Nếu `MINOR` vừa đủ 18 tuổi, tự nâng lên `ADULT` + `personal_shield = ON`. |
 | `POST /api/v1/auth/refresh` | Public | `{ refreshToken }` → Trả access token mới. |
+| `GET /api/v1/auth/google/config` | Public | Trả `{ enabled, clientId }` để Frontend bật/ẩn nút đăng nhập Google động theo cấu hình môi trường. |
+| `POST /api/v1/auth/google` | Public | `{ idToken, dateOfBirth?, username?, displayName? }` → Xác thực `idToken` qua Google `tokeninfo` (`aud`, `iss`, `email_verified`, `exp`). Nếu user mới chưa có `dateOfBirth`, trả `NEEDS_ONBOARDING`; nếu đủ thông tin, tạo/đăng nhập user (`email_verified = true`), tự nhập avatar Google an toàn (`AvatarService.tryImportGoogleAvatar`: SSRF allowlist `*.googleusercontent.com`, ≤ 5 MB, magic bytes JPG/PNG/WebP, quét AI `SAFE`) và trả JWT pair. |
 | `GET /api/v1/users/me` | `USER+` | Hồ sơ hiện tại (`displayName`, `avatarObjectKey`, `accountType`, `personalShield`, `allowStrangerMessages`, `trustScore`, `accountStatus`, `bannedUntil`, `mediaRestrictedUntil`). |
+| `GET /api/v1/users/{userId}/avatar` | `USER+` | Redirect / trả nội dung ảnh đại diện đã qua kiểm duyệt (dùng cho danh sách chat và `AdminUserAvatar`). |
 | `PATCH /api/v1/users/me` / `.../password` | `USER+` | `{ displayName?, avatarObjectKey?, allowStrangerMessages? }` (avatar kiểm duyệt qua AI trước khi lưu; cấm sửa `dateOfBirth`) hoặc `{ currentPassword, newPassword }`. |
 | `PATCH /api/v1/users/me/shield` | `USER` (`ADULT`) | `{ personalShield: "ON" \| "OFF" }` → **`403 Forbidden`** nếu `accountType == MINOR`. |
 | `GET /api/v1/users/me/trust-history` | `USER+` | Danh sách `TRUST_SCORE_LOGS` của chính user. |
@@ -32,7 +35,8 @@ superseded_by: null
 | `GET /api/v1/friends/requests?direction=INCOMING\|OUTGOING` | `USER+` | Danh sách lời mời kết bạn đến hoặc đã gửi (`PENDING`). |
 | `POST /api/v1/friends/requests/{friendshipId}/accept` | `USER+` | Chỉ `addressee_id` được chấp nhận → chuyển `ACCEPTED` + tự động tạo sẵn phòng `DIRECT` 1-1 nếu chưa có. |
 | `POST /api/v1/friends/requests/{friendshipId}/reject` & `DELETE /api/v1/friends/{friendUserId}` | `USER+` | Từ chối/hủy lời mời `PENDING` hoặc hủy kết bạn `ACCEPTED` (giữ nguyên lịch sử phòng cũ). |
-| `GET /api/v1/rooms?folder=INBOX\|REQUEST\|ARCHIVED\|RESTRICTED` / `POST /api/v1/rooms` | `USER+` | Lấy danh sách phòng theo thư mục của user (mặc định `INBOX`) hoặc tạo phòng `DIRECT` (nếu đã là bạn `ACCEPTED` thì cả 2 bên là `INBOX`; nếu chưa kết bạn và người nhận bật `allow_stranger_messages = false` thì trả `403` yêu cầu kết bạn trước; nếu cho phép và không bị `BLOCKED` thì bên gửi là `INBOX`, bên nhận là `REQUEST` — *Tin nhắn đang chờ*) / `GROUP` (người tạo là `OWNER`, thêm thành viên từ danh sách bạn `ACCEPTED`). |
+| `GET /api/v1/rooms?folder=INBOX\|REQUEST\|ARCHIVED\|RESTRICTED` / `POST /api/v1/rooms` | `USER+` | Lấy danh sách phòng theo thư mục của user (mặc định `INBOX`, hỗ trợ tìm kiếm/mở lại cả phòng đã ẩn/xóa lịch sử cục bộ) hoặc tạo phòng `DIRECT` (nếu đã là bạn `ACCEPTED` thì cả 2 bên là `INBOX`; nếu chưa kết bạn và người nhận bật `allow_stranger_messages = false` thì trả `403` yêu cầu kết bạn trước; nếu cho phép và không bị `BLOCKED` thì bên gửi là `INBOX`, bên nhận là `REQUEST` — *Tin nhắn đang chờ*) / `GROUP` (người tạo là `OWNER`, thêm thành viên từ danh sách bạn `ACCEPTED`). |
+| `GET /api/v1/rooms/search?q={keyword}` | `USER+` | Tìm kiếm cuộc trò chuyện (kể cả phòng đã xóa/ẩn phía người dùng) để mở lại tức thì; hỗ trợ `POST /api/v1/rooms/{roomId}/reopen` khi người dùng chọn lại phòng. |
 | `PATCH /api/v1/rooms/{roomId}` / `POST .../members` / `DELETE .../members/{userId}` | `ROOM_OWNER` / `SUPER_ADMIN` | Tùy chỉnh phòng (`name`, `themeColor`, `avatarObjectKey` kiểm duyệt AI), thêm/xóa thành viên. |
 | `PATCH /api/v1/rooms/{roomId}/members/{userId}/nickname` | Thành viên phòng | `{ nickname }` → Chỉnh sửa biệt danh trong đoạn chat (đồng bộ realtime qua STOMP). |
 | `PATCH /api/v1/rooms/{roomId}/member-state` | Thành viên phòng | `{ folderStatus?: "INBOX" \| "ARCHIVED" \| "RESTRICTED", isMuted?: boolean }` → Chấp nhận tin nhắn đang chờ (`REQUEST` → `INBOX`), lưu trữ/bỏ lưu trữ, hạn chế/bỏ hạn chế (khi `RESTRICTED` tự bật `isMuted = true`, không thông báo cho đối phương), hoặc tắt/bật thông báo. |
@@ -52,15 +56,20 @@ superseded_by: null
 | Method & Endpoint | Quyền | Mô tả |
 | :--- | :--- | :--- |
 | `GET /api/v1/admin/tickets` | `ADMIN`, `SUPER_ADMIN` | Hàng chờ hậu kiểm (lọc `ticketType`, `mediaType`, `status`, sort mặc định theo `entropy_uncertainty DESC`). |
-| `GET /api/v1/admin/tickets/{id}` | `ADMIN`, `SUPER_ADMIN` | Chi tiết đối sánh: ảnh/video gốc presigned + ảnh Grad-CAM presigned + xác suất 4 lớp + `video_analysis.violated_segments` (kèm `gradcam_url` & `evidence_frame_url` presigned cho từng đoạn). |
+| `GET /api/v1/admin/tickets/{id}` | `ADMIN`, `SUPER_ADMIN` | Chi tiết đối sánh: ảnh/video gốc presigned + ảnh Grad-CAM presigned + `roomName` + xác suất 4 lớp + `video_analysis.violated_segments` (kèm `gradcam_url` & `evidence_frame_url` presigned cho từng đoạn). |
 | `POST /api/v1/admin/tickets/{id}/claim` | `ADMIN`, `SUPER_ADMIN` | Khóa phiếu (`IN_REVIEW`, `claimed_by = currentAdmin`). |
+| `POST /api/v1/admin/tickets/{id}/unclaim` | `ADMIN`, `SUPER_ADMIN` | Hủy nhận xử lý (`PENDING`, `claimed_by = null`), chỉ người đang giữ phiếu (`claimed_by`) hoặc `SUPER_ADMIN`. |
 | `POST /api/v1/admin/tickets/{id}/resolve` | `ADMIN`, `SUPER_ADMIN` | `{ decision: "APPROVE_SAFE" \| "CONFIRM_VIOLATION", groundTruthLabel, moderatorNote, addToTraining: true }` → `@Transactional` + `db.sync.queue`. |
+| `GET /api/v1/admin/users` | `ADMIN`, `SUPER_ADMIN` | Danh sách người dùng phân trang phục vụ cổng quản trị (bao gồm `trustScore`, `accountStatus`, `accountType`, `role`, `avatarObjectKey`). |
 | `PATCH /api/v1/admin/users/{id}/trust-score` | `ADMIN`, `SUPER_ADMIN` | `{ newTrustScore, liftMediaRestriction, reason }` → bắt buộc ghi `AUDIT_LOGS`. |
 | `POST /api/v1/admin/users/{id}/ban` | `ADMIN`, `SUPER_ADMIN` | `{ durationHours?: number \| null, reason }` (`durationHours = null` là khóa vĩnh viễn `BANNED`, có giá trị là `TEMP_BANNED`) → bắt buộc ghi `AUDIT_LOGS`. |
 | `POST /api/v1/admin/users/{id}/unban` | `ADMIN`, `SUPER_ADMIN` | `{ reason }` → mở khóa về `trust_score = 20`, `account_status = MONITORED` (hoặc giữ nguyên nếu `trust_score >= 20`) + bắt buộc ghi `AUDIT_LOGS`. |
-| `POST /api/v1/super-admin/admins` | `SUPER_ADMIN` | Tạo / khóa / phân quyền tài khoản `ADMIN`. |
+| `POST /api/v1/super-admin/admins` | `SUPER_ADMIN` | Tạo / khóa / phân quyền tài khoản `ADMIN` (chỉ `SUPER_ADMIN`). |
 | `GET / PUT /api/v1/super-admin/ai/config` | `SUPER_ADMIN` | Đọc / cập nhật `AI_GLOBAL_CONFIGS`. |
 | `GET /api/v1/super-admin/ai/models` | `SUPER_ADMIN` | Lịch sử `MODEL_VERSIONS` + metrics F1 để vẽ biểu đồ. |
+| `GET /api/v1/super-admin/ai/samples` & `GET .../summary` | `SUPER_ADMIN` | Danh sách mẫu Active Learning (kèm thumbnail presigned) và thống kê số lượng theo trạng thái/nhãn. |
+| `POST /api/v1/super-admin/ai/samples` | `SUPER_ADMIN` | Upload ảnh mẫu thủ công (`sample_source = ADMIN_UPLOAD`, gắn nhãn riêng từng ảnh, lưu `active-learning/manual/`). |
+| `PATCH /api/v1/super-admin/ai/samples/{sampleId}` & `DELETE .../samples/{sampleId}` | `SUPER_ADMIN` | Sửa nhãn / trạng thái duyệt (`PENDING_CURATION` ↔ `READY_FOR_TRAIN`) hoặc xóa mẫu đang chờ khỏi hàng đợi train. |
 | `POST /api/v1/super-admin/ai/retrain` | `SUPER_ADMIN` | Gửi danh sách `READY_FOR_TRAIN` sang FastAPI `/internal/v1/retrain`. |
 | `POST /api/v1/super-admin/ai/rollback/{versionId}` | `SUPER_ADMIN` | Kích hoạt rollback về `versionId` cũ và gọi FastAPI `/internal/v1/reload`. |
 | `GET /api/v1/super-admin/audit-logs` | `SUPER_ADMIN` | Tra cứu `AUDIT_LOGS`. |
@@ -69,7 +78,8 @@ superseded_by: null
 
 | Method & Endpoint | Mô tả |
 | :--- | :--- |
-| `GET /health` | Trả `{ status: "ok", mode: "mock" \| "onnx", modelVersion, rabbitmq: "connected", redis: "connected", minio: "connected" }`. |
+| `GET /health` | Trả `{ status: "ok", mode: "mock" \| "onnx", modelVersion, pthVersion, rabbitmq: "connected", redis: "connected", minio: "connected" }`. |
+| `POST /internal/v1/moderate/image` | Kiểm duyệt ảnh đồng bộ (dùng cho ảnh đại diện người dùng, ảnh nhóm và avatar nhập từ Google — bắt buộc `SAFE`). |
 | `POST /internal/v1/retrain` | Nhận danh sách `{ sampleId, objectKey, groundTruthLabel, sampleWeight }` → fine-tune Head (~15–30s) → đánh giá Golden Test (kiểm tra `Macro-F1` + `Recall` từng lớp bạo lực) → trả `{ status: "DEPLOYED" \| "REJECTED_KEEP_CURRENT", versionTag, onnxObjectKey, pthObjectKey, metrics }`. |
 | `POST /internal/v1/reload` | `{ versionTag, onnxObjectKey, pthObjectKey }` → Hot-Reload / Rollback đồng bộ cả ONNX session lẫn PyTorch checkpoint cho Grad-CAM & Retrain mà không tắt worker. |
 
@@ -164,7 +174,7 @@ superseded_by: null
 | :--- | :--- | :--- |
 | `/app/chat.sendText` | Client → Server | `{ roomId, textContent }` — Gửi tin nhắn chữ realtime (không qua AI). |
 | `/app/chat.typing` | Client → Server | `{ roomId, isTyping }` |
-| `/topic/room.{roomId}` | Server → Clients | `NEW_MESSAGE_TEXT`, `NEW_MESSAGE_PENDING`, `NEW_MESSAGE_PUBLISHED`, `MODERATION_UPDATED`, `MESSAGE_ADMIN_OVERRIDDEN`. **Lưu ý:** Dữ liệu gửi từng thành viên qua `/user/queue/room-events` hoặc lọc theo từng receiver đối với media nhạy cảm để **không bao giờ rò rỉ `mediaUrl` về client `MINOR`**. |
+| `/topic/room.{roomId}` | Server → Clients | `NEW_MESSAGE_TEXT` (kèm `previewText` ≤ 100 ký tự để hiển thị thông báo toast/chime ở client), `NEW_MESSAGE_PENDING`, `NEW_MESSAGE_PUBLISHED`, `MODERATION_UPDATED`, `MESSAGE_ADMIN_OVERRIDDEN`. **Lưu ý:** Dữ liệu gửi từng thành viên qua `/user/queue/room-events` hoặc lọc theo từng receiver đối với media nhạy cảm để **không bao giờ rò rỉ `mediaUrl` về client `MINOR`**. |
 | `/user/queue/moderation-alerts` | Server → User | `TRUST_SCORE_UPDATED`, `MEDIA_BLOCKED_NOTICE`, `APPEAL_RESOLVED`. |
 | `/user/queue/friend-events` | Server → User | `FRIEND_REQUEST_RECEIVED`, `FRIEND_REQUEST_ACCEPTED`. |
 | `/topic/admin.tickets` | Server → Admins | `NEW_HIGH_PRIORITY_TICKET` (từ `PREMOD_HOLD`, Appeal, `UNCERTAIN_AUTO_FLAG`). |

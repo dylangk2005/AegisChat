@@ -4,7 +4,7 @@ level: L2
 owner: hai
 status: approved
 approved_by: hai
-updated: 2026-12-15
+updated: 2027-01-01
 superseded_by: null
 ---
 # F05: Hàng chờ Hậu kiểm Admin, Đồng bộ Polyglot & Bảng điều khiển Super Admin
@@ -18,9 +18,11 @@ superseded_by: null
 Xây dựng toàn bộ giao diện và backend cho `ADMIN` (hậu kiểm Grad-CAM, xử lý `PREMOD_HOLD`/`APPEAL`/`UNCERTAIN_AUTO_FLAG`, chỉnh `trust_score`) và `SUPER_ADMIN` (quản lý `ADMIN`, cấu hình ngưỡng toàn cục, kích hoạt Live Retrain/Rollback, tra cứu `AUDIT_LOGS`), đảm bảo đồng bộ chặt chẽ PostgreSQL → RabbitMQ (`db.sync.queue`) → MongoDB.
 
 ## 2. Luồng xử lý
-1. **Hàng chờ & Claim Ticket (`ADMIN`, `SUPER_ADMIN`):**
-   - `GET /api/v1/admin/tickets` ghép metadata từ PostgreSQL với thông tin tin nhắn/xác suất/Grad-CAM/Video segments từ MongoDB.
+1. **Hàng chờ & Claim/Unclaim Ticket (`ADMIN`, `SUPER_ADMIN`):**
+   - `GET /api/v1/admin/tickets` ghép metadata từ PostgreSQL với thông tin tin nhắn/xác suất/Grad-CAM/Video segments từ MongoDB (chính sách Option B: chỉ tự sinh phiếu cho `PREMOD_HOLD` và các phiếu do người dùng chủ động gửi).
+   - `GET /api/v1/admin/tickets/{id}` trả kèm `roomName`, mã phiếu chuẩn hóa `#XXXX-YYYY` (`formatTicketCode`).
    - `POST /api/v1/admin/tickets/{id}/claim`: cập nhật `status = IN_REVIEW`, `claimed_by = adminId` (atomic check tránh 2 Admin nhận cùng 1 ticket).
+   - `POST /api/v1/admin/tickets/{id}/unclaim`: cho phép người đang giữ phiếu hoặc `SUPER_ADMIN` trả phiếu về `PENDING` để người khác xử lý.
 2. **Duyệt Ticket & Đồng bộ Polyglot (`POST /api/v1/admin/tickets/{id}/resolve`):**
    - Trong **1 `@Transactional` PostgreSQL**:
      - Cập nhật `MODERATION_TICKETS` (`APPROVED_SAFE` hoặc `CONFIRMED_VIOLATION`, `human_verified_label`, `reviewed_by`, `resolved_at`).
@@ -34,10 +36,10 @@ Xây dựng toàn bộ giao diện và backend cho `ADMIN` (hậu kiểm Grad-CA
    - Chỉnh `AI_GLOBAL_CONFIGS` (`PUT /api/v1/super-admin/ai/config`).
    - Xem `MODEL_VERSIONS` + kích hoạt Retrain/Rollback + tra cứu `AUDIT_LOGS`.
 4. **Giao diện Admin & Super Admin (`frontend/`):**
-   - Thiết kế theo **Aegis Sapphire & `shadcn-admin`** (`DESIGN_SYSTEM.md`: nền `#FFFFFF`/`#111827`, viền `1px solid #E2E8F0`, màu nhấn `#2563EB`).
-   - `GradCamCompareCard.tsx`: đối sánh song song Ảnh gốc / Khung video ↔ Grad-CAM + biểu đồ xác suất 4 lớp (Recharts).
-   - `RetrainControlPanel.tsx`: bảng phiên bản model, biểu đồ F1 `v1.0 → v1.1` (Recharts), nút Retrain & Rollback.
-   - `AuditLogTable.tsx`: bảng tra cứu lịch sử thao tác `ADMIN`.
+   - Thiết kế hợp nhất trong **`AdminPortalOverlay.tsx`** theo **Aegis Sapphire & `shadcn-admin`** (`DESIGN_SYSTEM.md`: nền `#FFFFFF`/`#111827`, viền `1px solid #E2E8F0`, màu nhấn `#2563EB`), nhãn vai trò `Quản trị cấp cao` cho `SUPER_ADMIN`, thông báo nổi `.aegis-toast` không chiếm layout flex.
+   - **Tab Duyệt nội dung:** đối sánh song song Ảnh gốc / Khung video ↔ Grad-CAM (click để phóng to Lightbox), biểu đồ xác suất 4 lớp, thẻ tóm tắt kết quả cho phiếu đã xử lý, nút nhận/hủy nhận xử lý phiếu.
+   - **Tab Người dùng:** bảng dữ liệu thật (`GET /api/v1/admin/users`, **10 người dùng/trang**, sticky `thead`, phân trang ghim đáy `AdminPager`), avatar thật qua `AdminUserAvatar`, modal **Quản lý người dùng** 2 tab căn giữa màn hình và modal **Tạo kiểm duyệt viên** căn giữa màn hình (chỉ `SUPER_ADMIN`).
+   - **Tab Mô hình AI & Nhật ký:** biểu đồ F1 thật từ `MODEL_VERSIONS`, switcher Ma trận nhầm lẫn 4×4, panel upload/gắn nhãn/sửa/xóa mẫu Active Learning, nút Retrain (tối thiểu 10 mẫu) & Rollback, và bảng `AUDIT_LOGS`.
 
 ## 3. Đầu vào / Đầu ra
 - **Input:** `ResolveTicketRequest`, `AdjustTrustRequest`, `UpdateGlobalConfigRequest`, `CreateAdminRequest`.
