@@ -55,6 +55,7 @@ class AIServiceContainer:
             onnx_classifier=self.classifier if settings.ai_inference_mode == "onnx" else None,
             gradcam_engine=self.gradcam_engine,
         )
+        self.registry_loader.load_initial_pth()
         self.retrainer = HeadRetrainer(registry_loader=self.registry_loader, settings=settings)
         self.image_plugin = ImageModerationPlugin(
             classifier=self.classifier,

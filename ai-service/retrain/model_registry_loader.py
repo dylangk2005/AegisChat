@@ -35,6 +35,18 @@ class ModelRegistryLoader:
         self._onnx_classifier = onnx_classifier
         self._gradcam_engine = gradcam_engine
 
+    def load_initial_pth(self) -> bool:
+        """Load the configured ``.pth`` checkpoint into Grad-CAM on startup when in ``onnx`` mode."""
+        pth_path = self.settings.resolved_pth_path
+        if self.settings.ai_inference_mode == "onnx" and self._gradcam_engine is not None and pth_path.exists():
+            return self._try_load_pth_into_gradcam(pth_path)
+        logger.info(
+            "Startup PyTorch Grad-CAM checkpoint not loaded (mode=%s, pth_exists=%s)",
+            self.settings.ai_inference_mode,
+            pth_path.exists(),
+        )
+        return False
+
     def reload_models(
         self,
         version_tag: str,
@@ -87,7 +99,7 @@ class ModelRegistryLoader:
                 logger.warning("Could not download %s from MinIO (keeping local reference): %s", object_key, exc)
         return dest_path
 
-    def _try_load_pth_into_gradcam(self, pth_path: Path) -> None:
+    def _try_load_pth_into_gradcam(self, pth_path: Path) -> bool:
         try:
             import torch
 
@@ -96,5 +108,10 @@ class ModelRegistryLoader:
             if callable(set_fn) and hasattr(checkpoint, "eval"):
                 checkpoint.eval()
                 set_fn(checkpoint)
+                logger.info("Loaded PyTorch Grad-CAM checkpoint: %s", pth_path)
+                return True
+            logger.warning("PyTorch checkpoint lacks eval() or Grad-CAM hook unavailable: %s", pth_path)
+            return False
         except Exception as exc:
             logger.warning("Skipping PyTorch checkpoint reload (%s): %s", pth_path, exc)
+            return False

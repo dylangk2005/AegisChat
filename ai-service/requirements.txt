@@ -14,4 +14,4 @@ pytest>=8.3.0
 pytest-asyncio>=0.25.0
 httpx>=0.28.0
 # Optional (required when enabling real PyTorch Grad-CAM & Live Head-Retrain on CPU):
-# torch>=2.9.0
+# torch>=2.9.0, torchvision (CPU install: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu)

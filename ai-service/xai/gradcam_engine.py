@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,10 +41,17 @@ class GradCamEngine:
         self.minio_client = minio_client
         self.target_layer = target_layer
         self.torch_model = torch_model
+        self._lock = threading.Lock()
+
+    @property
+    def is_real_model_loaded(self) -> bool:
+        """Return True when a live PyTorch checkpoint is attached for real Grad-CAM."""
+        return self.torch_model is not None
 
     def set_torch_model(self, torch_model: Any | None) -> None:
         """Hot-swap PyTorch checkpoint synchronized with ONNX reloads."""
-        self.torch_model = torch_model
+        with self._lock:
+            self.torch_model = torch_model
 
     def _decode_rgb(self, image_bytes: bytes) -> np.ndarray:
         with Image.open(io.BytesIO(image_bytes)) as img:
@@ -51,63 +59,80 @@ class GradCamEngine:
             return np.asarray(img, dtype=np.uint8)
 
     def _compute_real_saliency(self, rgb_image: np.ndarray, target_class_idx: int) -> np.ndarray | None:
-        """Attempt PyTorch Grad-CAM on ``self.target_layer`` if torch & model exist."""
+        """Compute Letterbox-aligned PyTorch Grad-CAM on ``self.target_layer`` (thread-safe)."""
         if self.torch_model is None:
             return None
         try:
             import torch
-            import torch.nn.functional as F
         except ImportError:
             return None
 
-        activations: list[Any] = []
-        gradients: list[Any] = []
-
-        target_module = None
-        for name, module in self.torch_model.named_modules():
-            if name == self.target_layer:
-                target_module = module
-                break
-        if target_module is None:
-            return None
-
-        def fwd_hook(_mod: Any, _inp: Any, out: Any) -> None:
-            activations.append(out.detach())
-
-        def bwd_hook(_mod: Any, _grad_in: Any, grad_out: Any) -> None:
-            gradients.append(grad_out[0].detach())
-
-        h_fwd = target_module.register_forward_hook(fwd_hook)
-        h_bwd = target_module.register_full_backward_hook(bwd_hook)
-        try:
-            resized = cv2.resize(rgb_image, (224, 224), interpolation=cv2.INTER_LINEAR)
-            x = resized.astype(np.float32) / 255.0
-            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-            x = (x - mean) / std
-            tensor = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0).requires_grad_(True)
-
-            self.torch_model.zero_grad()
-            logits = self.torch_model(tensor)
-            score = logits[0, target_class_idx]
-            score.backward()
-
-            if not activations or not gradients:
+        with self._lock:
+            if self.torch_model is None:
                 return None
-            act = activations[0][0]
-            grad = gradients[0][0]
-            weights = grad.mean(dim=(1, 2), keepdim=True)
-            cam = torch.relu((weights * act).sum(dim=0))
-            cam_np = cam.cpu().numpy()
-            if cam_np.max() > 0:
-                cam_np = cam_np / cam_np.max()
-            return cv2.resize(cam_np, (rgb_image.shape[1], rgb_image.shape[0]))
-        except Exception as exc:
-            logger.warning("PyTorch Grad-CAM failed, falling back to saliency proxy: %s", exc)
-            return None
-        finally:
-            h_fwd.remove()
-            h_bwd.remove()
+
+            activations: list[Any] = []
+            gradients: list[Any] = []
+
+            target_module = None
+            for name, module in self.torch_model.named_modules():
+                if name == self.target_layer:
+                    target_module = module
+                    break
+            if target_module is None:
+                return None
+
+            def fwd_hook(_mod: Any, _inp: Any, out: Any) -> None:
+                activations.append(out.detach())
+
+            def bwd_hook(_mod: Any, _grad_in: Any, grad_out: Any) -> None:
+                gradients.append(grad_out[0].detach())
+
+            h_fwd = target_module.register_forward_hook(fwd_hook)
+            h_bwd = target_module.register_full_backward_hook(bwd_hook)
+            try:
+                # Letterbox 224x224 with gray (114, 114, 114) matching vision/preprocess.py
+                h, w = rgb_image.shape[:2]
+                scale = 224.0 / max(h, w)
+                new_w = max(1, int(round(w * scale)))
+                new_h = max(1, int(round(h * scale)))
+                resized = cv2.resize(rgb_image, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+                canvas = np.full((224, 224, 3), 114, dtype=np.uint8)
+                top = (224 - new_h) // 2
+                left = (224 - new_w) // 2
+                canvas[top : top + new_h, left : left + new_w] = resized
+
+                x = canvas.astype(np.float32) / 255.0
+                mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+                std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+                x = (x - mean) / std
+                tensor = torch.from_numpy(x.transpose(2, 0, 1)).unsqueeze(0).requires_grad_(True)
+
+                self.torch_model.zero_grad()
+                logits = self.torch_model(tensor)
+                score = logits[0, target_class_idx]
+                score.backward()
+
+                if not activations or not gradients:
+                    return None
+                act = activations[0][0]
+                grad = gradients[0][0]
+                weights = grad.mean(dim=(1, 2), keepdim=True)
+                cam = torch.relu((weights * act).sum(dim=0))
+                cam_np = cam.cpu().numpy().astype(np.float32)
+
+                # Upsample to 224x224, un-letterbox valid region, re-normalize, then resize back to (w, h)
+                cam_224 = cv2.resize(cam_np, (224, 224), interpolation=cv2.INTER_LINEAR)
+                cam_valid = cam_224[top : top + new_h, left : left + new_w]
+                if cam_valid.max() > 0:
+                    cam_valid = cam_valid / cam_valid.max()
+                return np.clip(cv2.resize(cam_valid, (w, h), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+            except Exception as exc:
+                logger.warning("PyTorch Grad-CAM failed, falling back to saliency proxy: %s", exc)
+                return None
+            finally:
+                h_fwd.remove()
+                h_bwd.remove()
 
     def _compute_mock_saliency(self, rgb_image: np.ndarray) -> np.ndarray:
         """Compute deterministic edge + high-contrast saliency map for mock mode."""
