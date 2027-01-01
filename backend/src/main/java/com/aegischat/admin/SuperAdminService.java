@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -65,6 +66,7 @@ public class SuperAdminService {
     private final PasswordEncoder passwordEncoder;
     private final AdminMapper adminMapper;
     private final MinioClient minioClient;
+    private final MinioClient minioPresignClient;
     private final String activeLearningBucket;
     private final String rawMediaBucket;
     private final String videoEvidenceBucket;
@@ -81,6 +83,7 @@ public class SuperAdminService {
             PasswordEncoder passwordEncoder,
             AdminMapper adminMapper,
             MinioClient minioClient,
+            @Qualifier("minioPresignClient") MinioClient minioPresignClient,
             @Value("${aegis.minio.bucket-active-learning:active-learning}") String activeLearningBucket,
             @Value("${aegis.minio.bucket-raw-media:raw-media}") String rawMediaBucket,
             @Value("${aegis.minio.bucket-video-evidence:video-evidence-frames}") String videoEvidenceBucket,
@@ -96,6 +99,7 @@ public class SuperAdminService {
         this.passwordEncoder = passwordEncoder;
         this.adminMapper = adminMapper;
         this.minioClient = minioClient;
+        this.minioPresignClient = minioPresignClient;
         this.activeLearningBucket = activeLearningBucket;
         this.rawMediaBucket = rawMediaBucket;
         this.videoEvidenceBucket = videoEvidenceBucket;
@@ -266,7 +270,7 @@ public class SuperAdminService {
                 bucket = "VIDEO_FRAME".equalsIgnoreCase(sampleSource) ? videoEvidenceBucket : rawMediaBucket;
                 object = normalized;
             }
-            return minioClient.getPresignedObjectUrl(
+            return minioPresignClient.getPresignedObjectUrl(
                     GetPresignedObjectUrlArgs.builder()
                             .method(Method.GET)
                             .bucket(bucket)

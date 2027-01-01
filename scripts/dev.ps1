@@ -3,6 +3,8 @@
     AegisChat v2.1 - Windows Infrastructure & Workspace Management Script
 .EXAMPLE
     .\scripts\dev.ps1 up
+    .\scripts\dev.ps1 up-all
+    .\scripts\dev.ps1 down-all
     .\scripts\dev.ps1 status
     .\scripts\dev.ps1 logs aegis-postgres
     .\scripts\dev.ps1 reset
@@ -11,7 +13,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('up', 'down', 'status', 'logs', 'reset', 'sync-skills', 'spec-status', 'help')]
+    [ValidateSet('up', 'up-all', 'down', 'down-all', 'status', 'logs', 'reset', 'sync-skills', 'spec-status', 'help')]
     [string]$Action = 'help',
 
     [Parameter(Position = 1)]
@@ -109,9 +111,29 @@ try {
             Write-Host "  MinIO API  : http://localhost:19000 | Console: http://localhost:19001"
             Write-Host "  RabbitMQ   : localhost:25672        | UI:      http://localhost:25673"
         }
+        'up-all' {
+            Ensure-EnvFile
+            Assert-DockerRunning
+            Write-Host "[INFO] Build va khoi dong tron bo AegisChat (8 dich vu trong Docker)..." -ForegroundColor Cyan
+            docker compose --profile app up -d --build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host ""
+            docker compose --profile app ps
+            Write-Host ""
+            Write-Host "=== AEGISCHAT DA SAN SANG ===" -ForegroundColor Green
+            Write-Host "  Giao dien web : http://localhost:5174"
+            Write-Host "  Backend API   : http://localhost:8088"
+            Write-Host "  AI Health     : http://localhost:8090/health"
+            Write-Host "  MinIO Console : http://localhost:19001"
+            Write-Host "  RabbitMQ UI   : http://localhost:25673"
+        }
         'down' {
             Assert-DockerRunning
             docker compose down
+        }
+        'down-all' {
+            Assert-DockerRunning
+            docker compose --profile app down
         }
         'reset' {
             Ensure-EnvFile

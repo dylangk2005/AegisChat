@@ -192,15 +192,28 @@ Nhóm đã thử nghiệm trực tiếp với ảnh dưa hấu, mì Ý sốt cà
 
 Nếu bạn mở dự án từ **bản `.zip` nộp bài** hoặc mới chạy lần đầu, hãy xem hướng dẫn chi tiết từng bước trong **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
 
-**Cần cài sẵn:** Docker Desktop (đang bật), Java 25 LTS kèm Maven 3.9+, Python 3.11–3.14 và Node.js 22 LTS. Bạn có thể cài thêm FFmpeg nếu muốn thử chức năng kiểm duyệt video `MP4` hoặc `WEBM`.
+### Chạy nhanh bằng 1 lệnh Docker (chỉ cần Docker Desktop)
 
-### 1. Bật các dịch vụ nền bằng Docker
+Đây là cách gọn nhất để chạy thử hoặc chấm bài. Bạn không cần cài thêm Java, Python, Node.js hay FFmpeg trên máy.
 
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
 git checkout dev   # Nhánh tích hợp mới nhất
 
+.\scripts\dev.ps1 up-all
+# Hoặc: docker compose --profile app up -d --build
+```
+
+Sau khi hoàn tất, truy cập **http://localhost:5174** để sử dụng ngay (dừng bằng `.\scripts\dev.ps1 down-all`). Nếu muốn chạy AI thật, hãy chép `model_v1.0.onnx` và `model_v1.0.pth` vào `ai-service/models/` và đặt `AI_INFERENCE_MODE=onnx` trong `.env`.
+
+### Chạy trực tiếp trên máy để lập trình
+
+**Cần cài sẵn:** Docker Desktop (đang bật), Java 25 LTS kèm Maven 3.9+, Python 3.11–3.14 và Node.js 22 LTS. Bạn có thể cài thêm FFmpeg nếu muốn thử chức năng kiểm duyệt video `MP4` hoặc `WEBM`.
+
+### 1. Bật các dịch vụ nền bằng Docker
+
+```powershell
 .\scripts\dev.ps1 up
 .\scripts\dev.ps1 status
 ```

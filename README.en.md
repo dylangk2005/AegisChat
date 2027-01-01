@@ -192,15 +192,28 @@ To confirm the model is not fooled by red colors or harmless kitchen tools, it w
 
 If you are running from a **submission `.zip` archive** or setting up for the first time, follow the step-by-step walkthrough in **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)** (Vietnamese).
 
-**Requirements:** Docker Desktop running locally, Java 25 LTS with Maven 3.9+, Python 3.11–3.14, and Node.js 22 LTS. FFmpeg is optional and only needed to moderate `MP4` or `WEBM` videos.
+### One-Command Docker Launch (Docker Desktop only)
 
-### 1. Start Background Services with Docker
+This is the fastest way to run or grade the entire platform. You do not need to install Java, Python, Node.js, or FFmpeg locally.
 
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
 git checkout dev   # Latest integrated branch
 
+.\scripts\dev.ps1 up-all
+# Or: docker compose --profile app up -d --build
+```
+
+Once built, open **http://localhost:5174** to start using the app (stop anytime with `.\scripts\dev.ps1 down-all`). To enable real AI inference, place `model_v1.0.onnx` and `model_v1.0.pth` in `ai-service/models/` and set `AI_INFERENCE_MODE=onnx` in `.env`.
+
+### Run Locally for Development
+
+**Requirements:** Docker Desktop running locally, Java 25 LTS with Maven 3.9+, Python 3.11–3.14, and Node.js 22 LTS. FFmpeg is optional and only needed to moderate `MP4` or `WEBM` videos.
+
+### 1. Start Background Services with Docker
+
+```powershell
 .\scripts\dev.ps1 up
 .\scripts\dev.ps1 status
 ```

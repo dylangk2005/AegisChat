@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -45,7 +46,7 @@ public class MediaAccessFilterService {
 
     @Autowired
     public MediaAccessFilterService(
-            MinioClient minioClient,
+            @Qualifier("minioPresignClient") MinioClient minioClient,
             @Value("${aegis.minio.bucket-raw-media:raw-media}") String rawBucket,
             @Value("${aegis.minio.bucket-gradcam:gradcam-heatmaps}") String gradcamBucket,
             @Value("${aegis.minio.bucket-video-evidence:video-evidence-frames}") String videoEvidenceBucket

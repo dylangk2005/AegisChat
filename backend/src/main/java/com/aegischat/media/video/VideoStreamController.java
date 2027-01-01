@@ -17,6 +17,7 @@ import io.minio.http.Method;
 import java.net.URI;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -47,7 +48,7 @@ public class VideoStreamController {
             ChatMessageRepository chatMessageRepository,
             UserRepository userRepository,
             RoomService roomService,
-            MinioClient minioClient,
+            @Qualifier("minioPresignClient") MinioClient minioClient,
             @Value("${aegis.minio.bucket-raw-media:raw-media}") String rawBucket
     ) {
         this.chatMessageRepository = chatMessageRepository;

@@ -1,6 +1,6 @@
 # Hướng dẫn Cài đặt và Sử dụng AegisChat
 
-Tài liệu này hướng dẫn từng bước cách bật, chạy thử và trải nghiệm các tính năng chính của **AegisChat** trên máy Windows. Bạn có thể làm theo hướng dẫn này dù giải nén bản `.zip` nộp bài hay tải từ GitHub.
+Tài liệu này hướng dẫn từng bước cách bật, chạy thử và trải nghiệm **AegisChat** trên máy Windows. Bạn có thể làm theo hướng dẫn này dù giải nén bản `.zip` nộp bài hay tải từ GitHub.
 
 [Chuẩn bị](#1-chuẩn-bị-trước-khi-chạy) ·
 [Khởi chạy](#2-khởi-chạy-hệ-thống-khoảng-5-phút) ·
@@ -9,10 +9,10 @@ Tài liệu này hướng dẫn từng bước cách bật, chạy thử và tr�
 [Tắt hệ thống](#5-cách-tắt-và-làm-mới-dữ-liệu) ·
 [Xử lý lỗi](#6-xử-lý-các-lỗi-thường-gặp)
 
-Trước khi bắt đầu, bạn có thể chọn một trong hai cách chạy phù hợp:
+Trước khi bắt đầu, bạn có thể chọn một trong hai cách khởi chạy:
 
-- **Cách 1 (khuyến nghị, dùng AI thật):** Tải hai tệp mô hình (khoảng `34 MB`) và đặt `AI_INFERENCE_MODE=onnx` để trải nghiệm đầy đủ phân loại ảnh và bản đồ nhiệt Grad-CAM.
-- **Cách 2 (chạy nhanh xem giao diện):** Không cần tải tệp mô hình, giữ nguyên mặc định `AI_INFERENCE_MODE=mock`.
+- **Cách A (Khuyên dùng, đúng 1 lệnh bằng Docker):** Máy chỉ cần cài duy nhất **Docker Desktop**, không cần cài Java, Python, Node.js hay FFmpeg.
+- **Cách B (Chạy trực tiếp để lập trình):** Chỉ bật 5 dịch vụ nền bằng Docker, còn Backend, AI và Frontend chạy bằng 3 cửa sổ PowerShell riêng.
 
 ---
 
@@ -58,7 +58,21 @@ Bạn **không cần** tải tệp `aegis_dataset.zip` nếu chỉ muốn chạy
 
 Mở **Windows PowerShell** ngay trong thư mục `aegischat/` (nơi có tệp `docker-compose.yml`).
 
-### Bước 1: Bật năm dịch vụ nền trong Docker
+### Cách A: Chạy trọn bộ bằng 1 lệnh Docker (khuyên dùng)
+
+Nếu đã chép sẵn hai tệp mô hình ở Mục 1 vào `ai-service/models/`, hãy đảm bảo trong `.env` có dòng `AI_INFERENCE_MODE=onnx` (nếu chưa có mô hình thì giữ `mock`).
+
+```powershell
+.\scripts\dev.ps1 up-all
+# Hoặc chạy trực tiếp bằng Docker Compose:
+docker compose --profile app up -d --build
+```
+
+Lần đầu máy sẽ tự tải image và build cả 3 ứng dụng (khoảng 3 đến 6 phút). Từ lần sau trở đi chỉ mất khoảng 15 giây là mở được **http://localhost:5174**.
+
+### Cách B: Chạy trực tiếp trên máy để lập trình
+
+#### Bước 1: Bật năm dịch vụ nền trong Docker
 
 ```powershell
 .\scripts\dev.ps1 up
@@ -178,9 +192,10 @@ Tất cả tài khoản dưới đây đều dùng chung mật khẩu **`Aegis@2
 ## 5. Cách tắt và làm mới dữ liệu
 
 ```powershell
-# Tắt 3 cửa sổ PowerShell (Backend / AI / Frontend) bằng phím Ctrl + C
+# Tắt trọn bộ 8 dịch vụ Docker (khi dùng Cách A) nhưng GIỮ NGUYÊN dữ liệu
+.\scripts\dev.ps1 down-all
 
-# Tắt 5 dịch vụ Docker nhưng GIỮ NGUYÊN dữ liệu đã thử nghiệm
+# Hoặc tắt 5 dịch vụ nền (khi dùng Cách B)
 .\scripts\dev.ps1 down
 
 # Chỉ dùng khi muốn xóa sạch dữ liệu thử và nạp lại 8 tài khoản ban đầu
