@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
+from core.base_plugin import InvalidMediaException, ModerationContext
 from schemas import ClassProbabilities, GlobalConfigPayload
-from video.ffmpeg_extractor import ExtractedFrame, JobScratchManager
+from video import video_plugin as video_plugin_module
+from video.ffmpeg_extractor import (
+    ExtractedFrame,
+    JobScratchManager,
+    extract_phase1_keyframes,
+    extract_phase2_zoom,
+    probe_duration_sec,
+)
 from video.motion_filter import filter_static_frames
 from video.temporal_agg import run_two_phase_aggregation
+from video.video_plugin import VideoModerationPlugin
 from vision.mock_classifier import MockClassifier
 
 
@@ -65,6 +78,9 @@ def test_temporal_agg_noise_single_frame_cleared_after_zoom_and_short_video() ->
     )
     assert res.zoomed_regions_count == 1
     assert res.early_stopped is False
+    assert [f.frame.timestamp_sec for f in res.rejected_noise_frames] == [2.0]
+    assert res.peak_frame.frame.timestamp_sec != 2.0
+    assert res.s_video < cfg.baseThetaBlur
 
 
 def test_temporal_agg_phase1_scans_all_segments_and_skips_phase2_zoom_on_extreme() -> None:
@@ -128,3 +144,231 @@ def test_scratch_manager_three_layer_cleanup(tmp_path: Path) -> None:
     # Layer 2 startup sweep removes everything.
     (mgr.root_dir / "crash_leftover").mkdir(parents=True)
     assert mgr.cleanup_all_jobs() == 1
+
+
+SAFE_RGB = np.zeros((64, 64, 3), dtype=np.uint8)
+SAFE_RGB[:, :, 1] = 160
+RED_RGB = np.zeros((64, 64, 3), dtype=np.uint8)
+RED_RGB[:, :, 0] = 230
+
+
+class RedIsBloodClassifier:
+    """Chỉ nhìn màu đỏ nên không phụ thuộc phiên bản codec như hash của ``MockClassifier``."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def predict_batch_probs(self, items) -> list[ClassProbabilities]:
+        self.calls += 1
+        return [
+            ClassProbabilities(Safe=0.10, Blood_Gore=0.80, Weapon_Threat=0.05, Fighting_Assault=0.05)
+            if arr[:, :, 0].mean() > 150
+            else ClassProbabilities(Safe=0.95, Blood_Gore=0.02, Weapon_Threat=0.02, Fighting_Assault=0.01)
+            for arr in items
+        ]
+
+
+def _noise_scenario(zoom_images: list[np.ndarray]):
+    return run_two_phase_aggregation(
+        [_frame(0.0, SAFE_RGB), _frame(2.0, RED_RGB), _frame(4.0, SAFE_RGB)],
+        RedIsBloodClassifier(),
+        GlobalConfigPayload(),
+        zoom_extractor=lambda start, _dur: [
+            _frame(round(start + i * 0.3, 2), img) for i, img in enumerate(zoom_images)
+        ],
+    )
+
+
+def test_noise_also_rejected_when_zoom_resamples_the_same_bad_frame() -> None:
+    res = _noise_scenario([SAFE_RGB, SAFE_RGB, RED_RGB, SAFE_RGB, SAFE_RGB])
+    assert len(res.rejected_noise_frames) == 2
+    assert res.candidate_segments == []
+
+
+def test_violation_confirmed_by_zoom_is_kept() -> None:
+    res = _noise_scenario([SAFE_RGB, SAFE_RGB, RED_RGB, RED_RGB, SAFE_RGB])
+    assert res.rejected_noise_frames == []
+    assert res.peak_frame.s_viol >= 0.90
+    assert len(res.candidate_segments) == 1
+
+
+@pytest.mark.parametrize("zoom_images", [[], [SAFE_RGB, SAFE_RGB]])
+def test_suspicious_frame_kept_when_zoom_has_too_little_evidence(zoom_images) -> None:
+    res = _noise_scenario(zoom_images)
+    assert res.rejected_noise_frames == []
+    assert res.peak_frame.frame.timestamp_sec == 2.0
+
+
+class FakeCache:
+    def __init__(self) -> None:
+        self.store: dict = {}
+
+    def get_raw_entry(self, sha256, model_version):
+        return self.store.get((sha256, model_version))
+
+    def set_raw_entry(self, sha256, model_version, payload, ttl_sec=None) -> None:
+        self.store[(sha256, model_version)] = payload
+
+
+class FakeMinio:
+    def upload_bytes(self, bucket, object_key, data, content_type) -> str:
+        return f"{bucket}/{object_key}"
+
+
+class FakeGradCam:
+    target_layer = "features.16.0"
+
+    def generate_and_upload(self, image_bytes, object_key, target_class_idx, upload):
+        return SimpleNamespace(gradcam_key=f"gradcam-heatmaps/{object_key}", activation_bbox=[0, 0, 1, 1])
+
+
+def _plugin(tmp_path: Path) -> VideoModerationPlugin:
+    settings = SimpleNamespace(
+        resolved_video_temp_dir=tmp_path / "aegis_jobs",
+        video_max_duration_sec=60,
+        minio_bucket_video_evidence="video-evidence-frames",
+    )
+    return VideoModerationPlugin(
+        classifier=RedIsBloodClassifier(),
+        redis_cache=FakeCache(),
+        gradcam_engine=FakeGradCam(),
+        registry_loader=SimpleNamespace(active_version="v1.0.0"),
+        minio_client=FakeMinio(),
+        settings=settings,
+    )
+
+
+def _context(trust: int = 100) -> ModerationContext:
+    return ModerationContext("msg1", "room1", "user1", "raw-media/x.mp4", trust, "v1.0.0", GlobalConfigPayload())
+
+
+def _patch_extractors(monkeypatch, phase1: list[ExtractedFrame], zoom: list[ExtractedFrame]) -> None:
+    monkeypatch.setattr(video_plugin_module, "extract_phase1_keyframes", lambda *_a, **_k: phase1)
+    monkeypatch.setattr(video_plugin_module, "extract_phase2_zoom", lambda *_a, **_k: zoom)
+
+
+def test_plugin_single_noise_frame_is_safe_on_miss_and_on_cache_hit(monkeypatch, tmp_path: Path) -> None:
+    _patch_extractors(
+        monkeypatch,
+        [_frame(0.0, SAFE_RGB), _frame(2.0, RED_RGB), _frame(4.0, SAFE_RGB)],
+        [_frame(0.5 + i * 0.3, SAFE_RGB) for i in range(10)],
+    )
+    plugin = _plugin(tmp_path)
+    miss = plugin.analyze(b"video", _context())
+    hit = plugin.analyze(b"video", _context())
+    assert (miss.cacheHit, hit.cacheHit) == (False, True)
+    for result in (miss, hit):
+        assert result.action == "SAFE"
+        assert result.videoAnalysis.violated_segments == []
+    assert list((tmp_path / "aegis_jobs").iterdir()) == []
+
+
+def test_plugin_sustained_violation_is_blocked_with_evidence(monkeypatch, tmp_path: Path) -> None:
+    _patch_extractors(
+        monkeypatch,
+        [_frame(0.0, SAFE_RGB), _frame(2.0, RED_RGB), _frame(4.0, SAFE_RGB)],
+        [_frame(1.4 + i * 0.3, RED_RGB) for i in range(5)],
+    )
+    plugin = _plugin(tmp_path)
+    for result in (plugin.analyze(b"video", _context()), plugin.analyze(b"video", _context())):
+        assert result.action == "BLOCKED"
+        assert result.dominantViolationClass == "Blood_Gore"
+        segments = result.videoAnalysis.violated_segments
+        assert len(segments) == 1
+        assert segments[0].evidence_frame_key and segments[0].gradcam_key
+
+
+def test_plugin_uses_s_video_not_peak_frame_for_action(monkeypatch, tmp_path: Path) -> None:
+    # Pha 2 không cắt được khung nên khung đỏ được giữ lại: peak 0.92 vượt ngưỡng chặn 0.80,
+    # nhưng điểm toàn video S_video = 0.85 * 0.92 = 0.782 chỉ tới mức che mờ.
+    _patch_extractors(monkeypatch, [_frame(0.0, SAFE_RGB), _frame(2.0, RED_RGB), _frame(4.0, SAFE_RGB)], [])
+    plugin = _plugin(tmp_path)
+    result = plugin.analyze(b"video", _context())
+    assert result.violationScore == pytest.approx(0.782, abs=1e-3)
+    assert result.action == "BLURRED"
+    # Uy tín 70 làm ngưỡng chặn co xuống 0.758, cùng entry cache đó phải thành BLOCKED.
+    assert plugin.analyze(b"video", _context(trust=70)).action == "BLOCKED"
+
+
+def test_plugin_rescans_cache_entry_written_by_old_scoring(monkeypatch, tmp_path: Path) -> None:
+    _patch_extractors(monkeypatch, [_frame(0.0, SAFE_RGB)], [])
+    plugin = _plugin(tmp_path)
+    plugin.analyze(b"video", _context())
+    next(iter(plugin.redis_cache.store.values()))["video_raw"].pop("s_video")
+    assert plugin.analyze(b"video", _context()).cacheHit is False
+    assert plugin.classifier.calls == 2
+
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="Cần cài FFmpeg (winget install Gyan.FFmpeg)",
+)
+
+
+def _make_video(path: Path, seconds: float, red: str | None = None, extra: list[str] | None = None) -> Path:
+    """Tạo video đen 30 fps; ``red`` là biểu thức thời gian FFmpeg cho đoạn chuyển đỏ."""
+    vf = f"drawbox=color=red:t=fill:enable='{red}'" if red else "null"
+    codec = ["-c:v", "libvpx", "-deadline", "realtime"] if path.suffix == ".webm" else ["-c:v", "libx264"]
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s=128x128:r=30:d={seconds}",
+         "-vf", vf, *codec, "-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*1)",
+         *(extra or []), str(path)],
+        check=True,
+    )
+    return path
+
+
+@needs_ffmpeg
+def test_ffmpeg_extracts_keyframes_and_zoom_with_real_timestamps(tmp_path: Path) -> None:
+    video = _make_video(tmp_path / "clip.mp4", 6)
+    assert [f.timestamp_sec for f in extract_phase1_keyframes(video)] == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    zoom = extract_phase2_zoom(video, start_sec=2.0, window_sec=3.0)
+    assert 9 <= len(zoom) <= 12
+    assert 2.0 <= zoom[0].timestamp_sec and zoom[-1].timestamp_sec <= 5.0
+
+
+@needs_ffmpeg
+def test_ffmpeg_fills_gap_when_video_has_single_keyframe(tmp_path: Path) -> None:
+    video = _make_video(tmp_path / "one_shot.mp4", 6, extra=["-force_key_frames", "0", "-g", "999"])
+    frames = extract_phase1_keyframes(video)
+    gaps = [b.timestamp_sec - a.timestamp_sec for a, b in zip(frames, frames[1:])]
+    assert len(frames) >= 4 and max(gaps) <= 2.0
+
+
+@needs_ffmpeg
+def test_probe_rejects_too_long_and_corrupt_video(tmp_path: Path) -> None:
+    with pytest.raises(InvalidMediaException, match="exceeds"):
+        probe_duration_sec(_make_video(tmp_path / "long.mp4", 62))
+    corrupt = tmp_path / "corrupt.mp4"
+    corrupt.write_bytes(b"not a video")
+    with pytest.raises(InvalidMediaException):
+        probe_duration_sec(corrupt)
+
+
+@needs_ffmpeg
+def test_probe_measures_webm_without_duration_header(tmp_path: Path) -> None:
+    live = ["-f", "webm", "-live", "1"]
+    assert probe_duration_sec(_make_video(tmp_path / "ok.webm", 5, extra=live)) == pytest.approx(5, abs=0.2)
+    with pytest.raises(InvalidMediaException, match="exceeds"):
+        probe_duration_sec(_make_video(tmp_path / "long.webm", 62, extra=live))
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("red", "expected_action"),
+    [("eq(n,60)", "SAFE"), ("between(t,1.5,3.5)", "BLOCKED")],
+    ids=["one_bad_frame", "two_seconds_of_violence"],
+)
+def test_plugin_end_to_end_on_real_mp4(tmp_path: Path, red: str, expected_action: str) -> None:
+    video = _make_video(tmp_path / "clip.mp4", 6, red=red)
+    result = _plugin(tmp_path).analyze(video.read_bytes(), _context())
+    assert result.videoAnalysis.zoomed_regions_count == 1 or result.videoAnalysis.early_stopped
+    assert result.action == expected_action
+    assert list((tmp_path / "aegis_jobs").iterdir()) == []
+
+
+@needs_ffmpeg
+def test_plugin_cleans_temp_dir_when_video_is_corrupt(tmp_path: Path) -> None:
+    with pytest.raises(InvalidMediaException):
+        _plugin(tmp_path).analyze(b"not a video", _context())
+    assert list((tmp_path / "aegis_jobs").iterdir()) == []

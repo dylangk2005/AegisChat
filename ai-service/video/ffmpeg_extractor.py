@@ -110,6 +110,44 @@ def parse_showinfo_timestamps(stderr_text: str) -> list[float]:
     return [round(float(m.group(1)), 3) for m in _PTS_RE.finditer(stderr_text)]
 
 
+def _enforce_max_duration(duration: float, max_duration_sec: int) -> float:
+    if duration > float(max_duration_sec):
+        raise InvalidMediaException(
+            f"Video duration {duration:.2f}s exceeds maximum allowed {max_duration_sec}s."
+        )
+    return max(0.0, duration)
+
+
+def _probe_packet_span_sec(video_path: Path) -> float | None:
+    """Measure duration from packet timestamps when the container header omits it.
+
+    WEBM do trình duyệt ghi (MediaRecorder) thường không có ``duration`` trong header dù file hợp lệ.
+    """
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "packet=pts_time",
+        "-of",
+        "csv=p=0",
+        str(video_path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
+    except subprocess.TimeoutExpired as exc:
+        raise InvalidMediaException("ffprobe timed out reading video packets.") from exc
+    timestamps: list[float] = []
+    for line in proc.stdout.splitlines():
+        try:
+            timestamps.append(float(line.strip().rstrip(",")))
+        except ValueError:
+            continue
+    return max(timestamps) - min(timestamps) if timestamps else None
+
+
 def probe_duration_sec(video_path: Path, max_duration_sec: int = 60) -> float | None:
     """Validate video stream presence and enforce ``duration <= max_duration_sec`` via ffprobe."""
     cmd = [
@@ -140,14 +178,13 @@ def probe_duration_sec(video_path: Path, max_duration_sec: int = 60) -> float | 
         if raw_dur and raw_dur != "N/A":
             try:
                 duration = float(raw_dur)
-                if duration > float(max_duration_sec):
-                    raise InvalidMediaException(
-                        f"Video duration {duration:.2f}s exceeds maximum allowed {max_duration_sec}s."
-                    )
-                return max(0.0, duration)
             except ValueError:
-                return None
-    return None
+                duration = None
+            if duration is not None:
+                return _enforce_max_duration(duration, max_duration_sec)
+
+    span = _probe_packet_span_sec(video_path)
+    return None if span is None else _enforce_max_duration(span, max_duration_sec)
 
 
 def _decode_pipe_frames(raw_stdout: bytes, stderr_text: str) -> list[ExtractedFrame]:

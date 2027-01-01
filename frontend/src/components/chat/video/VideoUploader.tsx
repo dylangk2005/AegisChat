@@ -1,5 +1,5 @@
 /**
- * Component chọn video (MP4/WEBM/MOV <= 50MB) và đo trước thời lượng <= 60 giây trên trình duyệt (zone Nam).
+ * Component chọn video (MP4/WEBM <= 50MB) và đo trước thời lượng <= 60 giây trên trình duyệt (zone Nam).
  * Chặn sớm video dài quá 60s bằng thẻ <video> ẩn trước khi tốn băng thông tải lên server.
  */
 import { useRef, useState, type ChangeEvent } from "react";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 60;
-const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 
 interface VideoUploaderProps {
   roomId: string;
@@ -45,7 +45,7 @@ export function VideoUploader({ roomId, disabled, onUploaded, onError }: VideoUp
     if (!file) return;
 
     if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
-      onError("Chỉ hỗ trợ video MP4, WEBM hoặc MOV.");
+      onError("Chỉ hỗ trợ video MP4 hoặc WEBM.");
       return;
     }
     if (file.size > MAX_VIDEO_BYTES) {
@@ -75,7 +75,7 @@ export function VideoUploader({ roomId, disabled, onUploaded, onError }: VideoUp
       <input
         ref={inputRef}
         type="file"
-        accept="video/mp4,video/webm,video/quicktime"
+        accept="video/mp4,video/webm"
         className="hidden"
         onChange={(e) => void handleFileChange(e)}
       />

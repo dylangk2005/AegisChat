@@ -3,17 +3,28 @@
 Công thức (F09):
     S_window(i) = 0.6 * max_{j in [i, i+W-1]} S_viol(f_j) + 0.4 * avg_{j in [i, i+W-1]} S_viol(f_j), với W = min(3, K)
     S_video     = max(max_i S_window(i), 0.85 * max_j S_viol(f_j))
+
+Vì sao phải loại khung nhiễu TRƯỚC khi tính S_video:
+    Sàn ``0.85 * max(S_viol)`` khiến chỉ một khung nhận nhầm 0.92 cũng cho S_video >= 0.78, nên riêng
+    công thức không thể cứu video khỏi bị ẩn oan. Pha 2 vì vậy đóng vai trò xác nhận: khung nghi ngờ
+    chỉ được vào chuỗi tính điểm khi quét tinh 3-4 fps quanh nó cũng thấy dấu hiệu vi phạm.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from schemas import ClassProbabilities, GlobalConfigPayload, ModerationClass, ViolationClass
 from video.ffmpeg_extractor import ExtractedFrame
 from vision.onnx_classifier import VisionClassifierProtocol
 from xai.dynamic_threshold import compute_violation_score
+
+ZOOM_RADIUS_SEC = 1.5
+# Ở 3.5 fps, một khung nhiễu lẻ chỉ lọt vào tối đa 1 mẫu quét tinh; từ 2 mẫu trở lên là vi phạm kéo dài thật.
+MIN_CONFIRMING_ZOOM_FRAMES = 2
+# Quá ít mẫu quét tinh (video rất ngắn, FFmpeg lỗi) thì chưa đủ bằng chứng để bác bỏ khung nghi ngờ.
+MIN_ZOOM_FRAMES_TO_REJECT = 3
 
 
 @dataclass
@@ -48,6 +59,7 @@ class TemporalAggregationResult:
     peak_frame: ScoredFrame
     all_scored_frames: list[ScoredFrame]
     candidate_segments: list[SegmentSummary]
+    rejected_noise_frames: list[ScoredFrame] = field(default_factory=list)
 
 
 def compute_sliding_window_score(scores: list[float], window_size: int = 3) -> float:
@@ -100,6 +112,35 @@ def _merge_suspicious_windows(timestamps: list[float], radius_sec: float = 1.5) 
     return merged
 
 
+def _split_confirmed_and_noise(
+    phase1_scored: list[ScoredFrame],
+    zoomed_frames: list[ScoredFrame],
+    suspicious_score: float,
+) -> tuple[list[ScoredFrame], list[ScoredFrame]]:
+    """Separate frames confirmed by Phase 2 from isolated misclassified frames.
+
+    A suspicious frame is rejected only when Phase 2 sampled its neighbourhood densely enough and
+    found fewer than ``MIN_CONFIRMING_ZOOM_FRAMES`` suspicious samples. Missing evidence keeps the frame.
+
+    Returns:
+        ``(confirmed_frames, noise_frames)``, both sorted by timestamp.
+    """
+    confirmed: list[ScoredFrame] = []
+    noise: list[ScoredFrame] = []
+    for item in sorted(phase1_scored + zoomed_frames, key=lambda x: x.frame.timestamp_sec):
+        if item.s_viol < suspicious_score:
+            confirmed.append(item)
+            continue
+        ts = item.frame.timestamp_sec
+        nearby = [z for z in zoomed_frames if abs(z.frame.timestamp_sec - ts) <= ZOOM_RADIUS_SEC]
+        supporting = sum(1 for z in nearby if z.s_viol >= suspicious_score)
+        if len(nearby) >= MIN_ZOOM_FRAMES_TO_REJECT and supporting < MIN_CONFIRMING_ZOOM_FRAMES:
+            noise.append(item)
+        else:
+            confirmed.append(item)
+    return confirmed, noise
+
+
 def run_two_phase_aggregation(
     phase1_frames: list[ExtractedFrame],
     classifier: VisionClassifierProtocol,
@@ -136,7 +177,7 @@ def run_two_phase_aggregation(
                     consecutive_extreme = 0
 
     suspicious_ts = [item.frame.timestamp_sec for item in phase1_scored if item.s_viol >= zoom_trigger_score]
-    zoom_windows = _merge_suspicious_windows(suspicious_ts, radius_sec=1.5)
+    zoom_windows = _merge_suspicious_windows(suspicious_ts, radius_sec=ZOOM_RADIUS_SEC)
     # Cap Phase 2 zoom regions to keep CPU bounded on dense videos.
     zoom_windows = zoom_windows[:5]
 
@@ -147,7 +188,7 @@ def run_two_phase_aggregation(
             if dense:
                 zoomed_frames.extend(_score_batch(dense, classifier, config))
 
-    combined = sorted(phase1_scored + zoomed_frames, key=lambda x: x.frame.timestamp_sec)
+    combined, noise_frames = _split_confirmed_and_noise(phase1_scored, zoomed_frames, zoom_trigger_score)
     scores = [item.s_viol for item in combined]
     s_video = compute_sliding_window_score(scores, window_size=3)
     peak_frame = max(combined, key=lambda item: item.s_viol)
@@ -190,4 +231,5 @@ def run_two_phase_aggregation(
         peak_frame=peak_frame,
         all_scored_frames=combined,
         candidate_segments=candidate_segments,
+        rejected_noise_frames=noise_frames,
     )
