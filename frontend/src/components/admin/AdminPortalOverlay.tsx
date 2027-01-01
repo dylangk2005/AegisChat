@@ -1401,6 +1401,39 @@ export function AdminPortalOverlay({ open, user, initialTab = "review", onClose 
                       </div>
                     </div>
 
+                    {!isTicketResolved &&
+                      Boolean(selectedTicket.moderatorNote?.trim()) &&
+                      (selectedTicket.ticketType === "FALSE_POSITIVE_APPEAL" ||
+                        selectedTicket.ticketType === "FALSE_NEGATIVE_REPORT") && (
+                        <div
+                          className="aegis-card flex items-start gap-2.5"
+                          style={{
+                            background: "rgba(37, 99, 235, 0.05)",
+                            borderColor: "rgba(37, 99, 235, 0.22)"
+                          }}
+                        >
+                          <div
+                            className="ticket-meta-icon shrink-0"
+                            style={{ background: "rgba(37, 99, 235, 0.12)", color: "#2563EB" }}
+                          >
+                            <MessageSquare className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold mb-0.5" style={{ color: "#1D4ED8" }}>
+                              {selectedTicket.ticketType === "FALSE_POSITIVE_APPEAL"
+                                ? "Lý do khiếu nại từ người dùng"
+                                : "Lý do báo cáo từ người dùng"}
+                            </div>
+                            <div
+                              className="text-sm whitespace-pre-wrap break-words"
+                              style={{ color: "var(--text-primary)" }}
+                            >
+                              {selectedTicket.moderatorNote!.trim()}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                     <div className="aegis-card">
                       <div className="font-bold mb-2.5">Đối sánh Nội dung gốc và Vùng AI chú ý</div>
                       <div className="compare-grid grid grid-cols-2 gap-3">
