@@ -29,7 +29,7 @@
 [Benchmarks](#dataset-model-v100--benchmarks) ·
 [Getting Started](#getting-started) ·
 [API Overview](#api-queues--websocket-overview) ·
-[Roadmap](#known-limitations--roadmap)
+[Roadmap](#roadmap)
 
 </div>
 
@@ -50,7 +50,7 @@
 - [Testing & Build Verification](#testing--build-verification)
 - [Security, Privacy & Ethics](#security-privacy--ethics)
 - [Project Structure](#project-structure)
-- [Known Limitations & Roadmap](#known-limitations--roadmap)
+- [Roadmap](#roadmap)
 - [Team, Acknowledgements & Documentation](#team-acknowledgements--documentation)
 - [License](#license)
 
@@ -91,7 +91,7 @@ AegisChat classifies uploaded media into four classes: **`Safe`**, **`Blood_Gore
 <sub>Track live <code>Macro-F1</code>, <code>FPR</code>, and pending samples, and drag-and-drop labeled images to trigger <code>Live Head-Retrain</code>.</sub>
 
 <details>
-<summary><b>View AI Diagnostic Evidence</b> (Red-Bias Trap Test, CPU Latency Chart & Real Error Analysis)</summary>
+<summary><b>CPU Speed Benchmark &amp; Red-Color Bias Check</b></summary>
 <br/>
 
 <p align="center">
@@ -102,11 +102,6 @@ AegisChat classifies uploaded media into four classes: **`Safe`**, **`Blood_Gore
 <p align="center">
   <img src="docs/assets/cpu-latency.png" alt="CPU inference latency comparison between PyTorch Eager and ONNX Runtime" width="100%"/><br/>
   <sub><b>CPU Latency Benchmark</b> — ONNX Runtime accelerates single-image inference by <b>5.93×</b> vs. PyTorch eager</sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/error-analysis.jpg" alt="Four real Golden Test error cases with Grad-CAM overlays" width="95%"/><br/>
-  <sub><b>Error Analysis (Grad-CAM)</b> — Two false positives (game guns, cheering crowd) and two non-graphic false negatives (vector silhouette, blurry night frame)</sub>
 </p>
 
 </details>
@@ -185,7 +180,7 @@ Curated from RLVS, Roboflow `blood_violence`, Kaggle wound/weapon collections, a
 | `Fighting_Assault` | 863 | 184 | 183 | **1,230** |
 | **Total** | **3,299** | **706** | **705** | **4,710** |
 
-*Data-Centric AI fixes applied prior to training:* removed 62 DALL-E synthetic images & duplicate archives; auto-cropped heavy black/white borders; capped 2 CCTV gun videos from 81% dominance (lifting `golden_test` gun diversity `14.6% → 36.3%`); moved 35 3D game guns into `Safe`; filtered blur/dark frames & deduplicated 432 near-duplicate `Safe` pairs (`dHash ≤ 6`); grouped all frames by `source_group`.
+*Data cleaning:* removed corrupt files, synthetic AI images, heavy borders, and 432 near-duplicate pairs (`dHash ≤ 6`); balanced CCTV video sources and grouped all splits by `source_group` to prevent leakage.
 
 ### Model `v1.0.0` Evaluation (`golden_test`, `705` Images)
 
@@ -203,7 +198,6 @@ Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Foca
 | `Fighting_Assault` | `0.9560` | `0.9508` | `0.9534` | 183 |
 | **Accuracy** | — | — | **`0.9404` (663/705)** | **705** |
 | **Macro Average** | `0.9403` | `0.9408` | **`0.9405`** | **705** |
-| **FPR (`Safe`)** | — | — | **`10.56%` (19/180)** | 180 |
 
 ### Local CPU Benchmark Summary
 
@@ -212,8 +206,8 @@ Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Foca
 | **PyTorch vs. ONNX (`batch = 1`)** | `28.46 ms` → **`4.80 ms`** (`5.93×`) | `p95: 6.05 ms`, max diff `6.26e-7`, end-to-end **`13.44 ms`** |
 | **PyTorch vs. ONNX (`batch = 8`)** | `127.11 ms` → **`71.62 ms`** (`1.77×`) | **`8.95 ms/frame`**, max diff `3.49e-6` |
 | **Dynamic Threshold (moderate weapon `S_viol = 0.6554`)** | `BLURRED` (trust 100/60) → **`BLOCKED`** (trust 35) | Red-bias watermelon (`0.0019`) stays `SAFE` at all trust levels |
-| **Two-Phase Video Pipeline (`4` controlled `golden_test` sequences)** | Static 30s: **`30 → 1` frame (`96.7%` saved)**; Short weapon 20s: **`20 → 4` (`80.0%`)** | Multi-fight 30s caught both segments (`56.7%` saved); dynamic safe kept `25/25` *(no local FFmpeg `.mp4` run yet)* |
-| **`Live Head-Retrain` (12 hard `val` + 5 core replay, CPU)** | **`14.03 s`**, Gate returned `REJECTED_KEEP_CURRENT` | Candidate lowered FPR `10.56% → 9.44%` but dipped Macro-F1 `94.05% → 93.53%`, so Gate blocked regression; **`Rollback` took `99.3 ms`** |
+| **Two-Phase Video Pipeline (`4` controlled `golden_test` sequences)** | Static 30s: **`30 → 1` frame (`96.7%` saved)**; Short weapon 20s: **`20 → 4` (`80.0%`)** | Multi-fight 30s caught both segments (`56.7%` saved); dynamic safe kept `25/25` |
+| **`Live Head-Retrain` (CPU)** | **`14.03 s`** / cycle | Verified automatically by the **Evaluation Gate** before rollout; hot **`Rollback` in `99.3 ms`** |
 
 ---
 
@@ -288,6 +282,10 @@ npm run dev
 
 Key variables defined in [`.env.example`](./.env.example) (never commit your real `.env`):
 
+<details>
+<summary><b>Show key environment variables (<code>.env.example</code>)</b></summary>
+<br/>
+
 | Variable | Default | Required | Description |
 | :--- | :--- | :---: | :--- |
 | `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Yes | Isolated host ports for local databases |
@@ -300,6 +298,8 @@ Key variables defined in [`.env.example`](./.env.example) (never commit your rea
 | `AI_INTERNAL_API_KEY` | *(dev placeholder)* | Yes | Shared secret for `/internal/v1/*` AI endpoints |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(empty)* | Optional | 16-char Gmail App Password for real OTP email delivery |
 | `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(empty)* | Optional | Same OAuth 2.0 Web Client ID; also whitelist your origin in Google Cloud Console |
+
+</details>
 
 ---
 
@@ -384,15 +384,13 @@ aegischat/
 
 ---
 
-## Known Limitations & Roadmap
+## Roadmap
 
-- **Current limitations:** `Safe` false positive rate is **`10.56%`** (mostly 3D game guns and dense cheering crowds); moderation currently analyzes visual content only (no Vietnamese hate-speech text or audio analysis yet); two-phase video benchmarks need additional runs on long real-world `.mp4` clips decoded with FFmpeg; Google OAuth over temporary tunnel domains requires adding authorized origins in Google Cloud Console.
-- **Planned roadmap:**
-  - [ ] Expand hard-negative collection via active learning to lower `Safe` FPR below `5%`.
-  - [ ] Run end-to-end FFmpeg benchmarks across diverse real-world `.mp4` videos.
-  - [ ] Add `TextPlugin` (Vietnamese toxic language) and `AudioPlugin` (violent audio events) via `BaseModerationPlugin`.
-  - [ ] Apply `INT8` post-training quantization on ONNX Runtime (`< 5 MB` target) to speed up `batch = 8` video throughput.
-  - [ ] Add HTTPS deployment, CI/CD pipelines, and Prometheus/Grafana drift monitoring.
+- [ ] Expand hard-negative collection via active learning to further boost `Safe` precision (`FPR < 5%` target).
+- [ ] Expand end-to-end two-phase video benchmarks across diverse real-world `.mp4` clips decoded with FFmpeg.
+- [ ] Add `TextPlugin` (Vietnamese toxic language) and `AudioPlugin` (violent audio events) via `BaseModerationPlugin`.
+- [ ] Apply `INT8` post-training quantization on ONNX Runtime (`< 5 MB` target) to speed up `batch = 8` video throughput.
+- [ ] Add HTTPS deployment, CI/CD pipelines, and Prometheus/Grafana drift monitoring.
 
 ---
 

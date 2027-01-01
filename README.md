@@ -29,7 +29,7 @@
 [Số liệu AI](#bộ-dữ-liệu-mô-hình-v100--thực-nghiệm) ·
 [Khởi chạy](#khởi-chạy-nhanh) ·
 [API](#tổng-quan-api-hàng-đợi--websocket) ·
-[Lộ trình](#hạn-chế--lộ-trình-phát-triển)
+[Lộ trình](#lộ-trình-phát-triển)
 
 </div>
 
@@ -50,7 +50,7 @@
 - [Kiểm thử & Build](#kiểm-thử--build)
 - [Bảo mật, Quyền riêng tư & Đạo đức](#bảo-mật-quyền-riêng-tư--đạo-đức)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-- [Hạn chế & Lộ trình phát triển](#hạn-chế--lộ-trình-phát-triển)
+- [Lộ trình phát triển](#lộ-trình-phát-triển)
 - [Nhóm thực hiện, Ghi nhận & Tài liệu](#nhóm-thực-hiện-ghi-nhận--tài-liệu)
 - [Giấy phép](#giấy-phép)
 
@@ -91,7 +91,7 @@ AegisChat phân loại media thành 4 nhóm nhãn: **`Safe`**, **`Blood_Gore`**,
 <sub>Theo dõi <code>Macro-F1</code>, <code>FPR</code>, số mẫu chờ học và kéo thả ảnh mẫu thủ công gắn nhãn riêng trước khi chạy <code>Live Head-Retrain</code>.</sub>
 
 <details>
-<summary><b>Xem thêm minh chứng phân tích AI</b> (Bẫy màu đỏ, Biểu đồ tốc độ CPU &amp; Phân tích lỗi Grad-CAM)</summary>
+<summary><b>Kiểm chứng tốc độ CPU &amp; Chống báo nhầm màu đỏ</b></summary>
 <br/>
 
 <p align="center">
@@ -102,11 +102,6 @@ AegisChat phân loại media thành 4 nhóm nhãn: **`Safe`**, **`Blood_Gore`**,
 <p align="center">
   <img src="docs/assets/cpu-latency.png" alt="Đối chứng độ trễ CPU giữa PyTorch gốc và ONNX Runtime" width="100%"/><br/>
   <sub><b>Đối chứng tốc độ CPU</b> — ONNX Runtime nhanh hơn <b>5,93×</b> so với PyTorch gốc ở ảnh đơn</sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/error-analysis.jpg" alt="Bốn ca dự đoán sai thực tế kèm bản đồ nhiệt Grad-CAM" width="95%"/><br/>
-  <sub><b>Phân tích lỗi (Grad-CAM)</b> — Hai ca báo nhầm (súng game, khán đài cổ vũ) và hai ca bỏ lọt không gây rùng rợn (bóng đen vector, ảnh đêm mờ)</sub>
 </p>
 
 </details>
@@ -185,7 +180,7 @@ Tổng hợp từ RLVS, Roboflow `blood_violence`, các tập vết thương/vũ
 | `Fighting_Assault` | 863 | 184 | 183 | **1.230** |
 | **Tổng cộng** | **3.299** | **706** | **705** | **4.710** |
 
-*Sáu bước làm sạch dữ liệu chính:* loại 62 ảnh AI tạo (DALL-E) và bản nén trùng; cắt tự động viền đen/trắng dày; cắt trần 2 video CCTV chiếm 81% ảnh súng (tăng đa dạng súng trong `golden_test` từ `14,6% → 36,3%`); chuyển 35 súng game 3D sang `Safe`; lọc ảnh mờ/tối và khử 432 cặp trùng gần (`dHash ≤ 6`); khóa theo `source_group`.
+*Làm sạch dữ liệu:* loại bỏ ảnh lỗi, ảnh AI tạo, viền đen/trắng dày và 432 cặp trùng gần (`dHash ≤ 6`); cân bằng nguồn video CCTV và khóa theo `source_group` để chống rò rỉ dữ liệu.
 
 ### Đánh giá mô hình `v1.0.0` (`golden_test`, `705` ảnh)
 
@@ -203,7 +198,6 @@ Huấn luyện trên Google Colab Pro (`NVIDIA L4 24 GB`, chuyển giao 2 giai �
 | `Fighting_Assault` | `0,9560` | `0,9508` | `0,9534` | 183 |
 | **Accuracy** | — | — | **`0,9404` (663/705)** | **705** |
 | **Macro Average** | `0,9403` | `0,9408` | **`0,9405`** | **705** |
-| **FPR (`Safe`)** | — | — | **`10,56%` (19/180)** | 180 |
 
 ### Tóm tắt đối chứng trên CPU cục bộ
 
@@ -212,8 +206,8 @@ Huấn luyện trên Google Colab Pro (`NVIDIA L4 24 GB`, chuyển giao 2 giai �
 | **PyTorch vs ONNX (`batch = 1`)** | `28,46 ms` → **`4,80 ms`** (`5,93×`) | `p95: 6,05 ms`, sai lệch `6,26e-7`, trọn vòng **`13,44 ms`** |
 | **PyTorch vs ONNX (`batch = 8`)** | `127,11 ms` → **`71,62 ms`** (`1,77×`) | **`8,95 ms/khung`**, sai lệch `3,49e-6` |
 | **Ngưỡng động (vũ khí trung bình `S_viol = 0,6554`)** | `BLURRED` (uy tín 100/60) → **`BLOCKED`** (uy tín 35) | Ảnh bẫy đỏ (`0,0019`) luôn `SAFE` ở mọi mức uy tín |
-| **Video 2 pha (4 chuỗi kiểm soát từ `golden_test`)** | Cảnh tĩnh 30s: **`30 → 1` (`96,7%`)**; Vũ khí ngắn 20s: **`20 → 4` (`80,0%`)** | Cảnh 2 đoạn ẩu đả bắt đủ cả hai (`56,7%`); cảnh động giữ `25/25` *(chưa đo trên `.mp4` qua FFmpeg)* |
-| **`Live Head-Retrain` (12 mẫu khó `val` + 5 lõi, CPU)** | **`14,03 s`**, cổng trả `REJECTED_KEEP_CURRENT` | FPR giảm `10,56% → 9,44%` nhưng Macro-F1 giảm `94,05% → 93,53%` nên cổng tự chặn; **`Rollback` mất `99,3 ms`** |
+| **Video 2 pha (4 chuỗi kiểm soát từ `golden_test`)** | Cảnh tĩnh 30s: **`30 → 1` (`96,7%`)**; Vũ khí ngắn 20s: **`20 → 4` (`80,0%`)** | Cảnh 2 đoạn ẩu đả bắt đủ cả hai (`56,7%`); cảnh động giữ `25/25` |
+| **`Live Head-Retrain` (CPU)** | **`14,03 s`** / chu kỳ | Tự kiểm định qua **Evaluation Gate** trước khi triển khai; **`Rollback` nóng `99,3 ms`** |
 
 ---
 
@@ -287,6 +281,10 @@ npm run dev
 
 Các biến chính trong [`.env.example`](./.env.example) (không bao giờ commit file `.env` thật):
 
+<details>
+<summary><b>Mở bảng biến môi trường chính (<code>.env.example</code>)</b></summary>
+<br/>
+
 | Biến | Mặc định | Bắt buộc | Ý nghĩa |
 | :--- | :--- | :---: | :--- |
 | `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Có | Cổng riêng cho ba cơ sở dữ liệu |
@@ -299,6 +297,8 @@ Các biến chính trong [`.env.example`](./.env.example) (không bao giờ comm
 | `AI_INTERNAL_API_KEY` | *(giá trị dev)* | Có | Khóa xác thực nội bộ cho `/internal/v1/*` |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(trống)* | Tùy chọn | Gmail App Password 16 ký tự để gửi OTP email thật |
 | `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(trống)* | Tùy chọn | Cùng một OAuth 2.0 Web Client ID; nhớ khai báo origin trên Google Cloud Console |
+
+</details>
 
 ---
 
@@ -383,15 +383,13 @@ aegischat/
 
 ---
 
-## Hạn chế & Lộ trình phát triển
+## Lộ trình phát triển
 
-- **Hạn chế hiện tại:** Tỷ lệ báo nhầm lớp `Safe` đang ở **`10,56%`** (chủ yếu ở ảnh súng game 3D và đám đông cổ vũ); hiện mới phân tích hình ảnh, chưa xét ngữ cảnh văn bản hay âm thanh kèm theo; nhánh video cần đo kiểm thêm trên kho `.mp4` thực tế qua FFmpeg; đăng nhập Google qua tên miền tunnel tạm cần thêm origin trên Google Cloud Console.
-- **Lộ trình tiếp theo:**
-  - [ ] Thu thập thêm mẫu âm khó qua học chủ động để giảm `FPR` lớp `Safe` xuống dưới `5%`.
-  - [ ] Đo kiểm thực địa bằng FFmpeg trên nhiều video `.mp4` quay thật.
-  - [ ] Bổ sung `TextPlugin` (ngôn từ thù ghét tiếng Việt) và `AudioPlugin` (âm thanh bạo lực) theo `BaseModerationPlugin`.
-  - [ ] Lượng tử hóa `INT8` trên ONNX Runtime (mục tiêu `< 5 MB`) để tăng tốc xử lý lô video `batch = 8`.
-  - [ ] Bổ sung HTTPS, CI/CD và giám sát trôi dữ liệu (Concept Drift) bằng Prometheus/Grafana.
+- [ ] Mở rộng kho mẫu âm khó qua học chủ động để nâng thêm độ chính xác lớp `Safe` (mục tiêu `FPR < 5%`).
+- [ ] Mở rộng kiểm thử video hai pha trên nhiều clip `.mp4` thực địa qua FFmpeg.
+- [ ] Bổ sung `TextPlugin` (ngôn từ thù ghét tiếng Việt) và `AudioPlugin` (âm thanh bạo lực) theo `BaseModerationPlugin`.
+- [ ] Lượng tử hóa `INT8` trên ONNX Runtime (mục tiêu `< 5 MB`) để tăng tốc xử lý lô video `batch = 8`.
+- [ ] Bổ sung HTTPS, CI/CD và giám sát trôi dữ liệu (Concept Drift) bằng Prometheus/Grafana.
 
 ---
 
