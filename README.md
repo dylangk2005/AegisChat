@@ -2,9 +2,9 @@
 
 # AegisChat
 
-**Real-time messaging platform with CPU-optimized, explainable AI moderation for violent images and videos**
+**Ứng dụng nhắn tin thời gian thực tích hợp kiểm duyệt ảnh & video bạo lực bằng AI giải thích được chạy trên CPU**
 
-**English** | [Tiếng Việt](./README.vi.md)
+**Tiếng Việt** | [English](./README.en.md)
 
 <br/>
 
@@ -19,410 +19,408 @@
 
 <br/>
 
-<img src="docs/assets/landing.png" alt="AegisChat Landing Page" width="92%"/>
+<img src="docs/assets/landing.png" alt="Trang chủ AegisChat" width="100%"/>
 
 <br/>
 
-[Why AegisChat](#why-aegischat) ·
-[Showcase](#visual-showcase) ·
-[Architecture](#architecture--polyglot-persistence) ·
-[Benchmarks](#dataset-model-v100--benchmarks) ·
-[Getting Started](#getting-started) ·
-[API Overview](#api-queues--websocket-overview) ·
-[Roadmap](#known-limitations--roadmap)
+[Vì sao có AegisChat](#vì-sao-có-aegischat) ·
+[Giao diện](#giao-diện--minh-chứng-ai) ·
+[Kiến trúc](#kiến-trúc--lưu-trữ-đa-mô-hình) ·
+[Số liệu AI](#bộ-dữ-liệu-mô-hình-v100--thực-nghiệm) ·
+[Khởi chạy](#khởi-chạy-nhanh) ·
+[API](#tổng-quan-api-hàng-đợi--websocket) ·
+[Lộ trình](#hạn-chế--lộ-trình-phát-triển)
 
 </div>
 
 ---
 
-## Table of Contents
+## Mục lục
 
-- [Why AegisChat?](#why-aegischat)
-- [Visual Showcase](#visual-showcase)
-- [Key Features](#key-features)
-- [Architecture & Polyglot Persistence](#architecture--polyglot-persistence)
-- [Dataset, Model v1.0.0 & Benchmarks](#dataset-model-v100--benchmarks)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-- [Environment Variables Reference](#environment-variables-reference)
-- [Demo Accounts](#demo-accounts)
-- [API, Queues & WebSocket Overview](#api-queues--websocket-overview)
-- [Testing & Build Verification](#testing--build-verification)
-- [Security, Privacy & Ethics](#security-privacy--ethics)
-- [Project Structure](#project-structure)
-- [Known Limitations & Roadmap](#known-limitations--roadmap)
-- [Team, Acknowledgements & Documentation](#team-acknowledgements--documentation)
-- [License](#license)
+- [Vì sao có AegisChat?](#vì-sao-có-aegischat)
+- [Giao diện & Minh chứng AI](#giao-diện--minh-chứng-ai)
+- [Tính năng chính](#tính-năng-chính)
+- [Kiến trúc & Lưu trữ đa mô hình](#kiến-trúc--lưu-trữ-đa-mô-hình)
+- [Bộ dữ liệu, Mô hình v1.0.0 & Thực nghiệm](#bộ-dữ-liệu-mô-hình-v100--thực-nghiệm)
+- [Công nghệ sử dụng](#công-nghệ-sử-dụng)
+- [Khởi chạy nhanh](#khởi-chạy-nhanh)
+- [Tham khảo biến môi trường](#tham-khảo-biến-môi-trường)
+- [Tài khoản Demo](#tài-khoản-demo)
+- [Tổng quan API, Hàng đợi & WebSocket](#tổng-quan-api-hàng-đợi--websocket)
+- [Kiểm thử & Build](#kiểm-thử--build)
+- [Bảo mật, Quyền riêng tư & Đạo đức](#bảo-mật-quyền-riêng-tư--đạo-đức)
+- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+- [Hạn chế & Lộ trình phát triển](#hạn-chế--lộ-trình-phát-triển)
+- [Nhóm thực hiện, Ghi nhận & Tài liệu](#nhóm-thực-hiện-ghi-nhận--tài-liệu)
+- [Giấy phép](#giấy-phép)
 
 ---
 
-## Why AegisChat?
+## Vì sao có AegisChat?
 
-Moderating violent images and videos inside real-time chat apps involves a painful trade-off:
+Kiểm duyệt ảnh và video bạo lực trong ứng dụng nhắn tin thời gian thực luôn gặp bài toán đánh đổi khó:
 
-| Approach | Safety | User Experience | Latency & Cost |
+| Cách tiếp cận | Mức độ an toàn | Trải nghiệm người dùng | Độ trễ & Vận hành |
 | :--- | :--- | :--- | :--- |
-| **Manual reports only** | Reactive — harmful media stays visible until reported | Poor for recipients (especially minors) | Slow human backlog |
-| **Static global threshold** | Too strict on harmless red/action media or too lax on repeat offenders | Frequent false blocks or missed abuse | Fixed, ignores user context |
-| **AegisChat (Context-Aware AI)** | Server-enforced `MINOR` protection + adaptive thresholds by sender `trust_score` | Text chat stays instant; harmless foods/games stay visible; adults can appeal or unblur | **`4.80 ms` ONNX CPU** (`13.44 ms` end-to-end), async off main chat path |
+| **Chỉ chờ báo cáo thủ công** | Phản ứng chậm — nội dung xấu tồn tại lâu trước khi gỡ | Kém với người nhận (đặc biệt vị thành niên) | Tồn đọng hàng chờ duyệt tay |
+| **Một ngưỡng lọc tĩnh cố định** | Quá gắt với ảnh đỏ/món ăn/game hoặc bỏ lọt người tái phạm | Chặn nhầm nhiều hoặc lọt vi phạm | Cứng nhắc, bỏ qua ngữ cảnh |
+| **AegisChat (AI theo ngữ cảnh)** | Khóa cứng `MINOR` ở server + siết ngưỡng theo `trust_score` người gửi | Nhắn chữ tức thì; ảnh sạch vẫn hiển thị; người lớn khiếu nại/mở xem được | **`4,80 ms` ONNX CPU** (`13,44 ms` trọn vòng), tách bất đồng bộ |
 
-AegisChat classifies uploaded media into four classes: **`Safe`**, **`Blood_Gore`**, **`Weapon_Threat`**, and **`Fighting_Assault`**.
+AegisChat phân loại media thành 4 nhóm nhãn: **`Safe`**, **`Blood_Gore`**, **`Weapon_Threat`** và **`Fighting_Assault`**.
 
 ---
 
-## Visual Showcase
+## Giao diện & Minh chứng AI
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/chat-3col.jpg" alt="Three-column chat interface with tiered image moderation"/><br/>
-      <sub><b>Three-Column Chat</b> — Tiered blur/block cards with inline appeals</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/admin-gradcam.jpg" alt="Admin Portal review queue with real Grad-CAM comparison"/><br/>
-      <sub><b>Explainable Review (XAI)</b> — Side-by-side original vs. Grad-CAM heatmap</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/assets/admin-ai-model.png" alt="Admin Portal AI Model tab with ADMIN_UPLOAD queue"/><br/>
-      <sub><b>AI Model Control</b> — Live metrics, threshold sliders & <code>ADMIN_UPLOAD</code></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/assets/golden-test-cm.png" alt="4x4 Confusion Matrix on 705 independent Golden Test images"/><br/>
-      <sub><b>Golden Test (705 imgs)</b> — Model <code>v1.0.0</code> confusion matrix</sub>
-    </td>
-  </tr>
-</table>
+### Chat 3 cột & Kiểm duyệt ảnh theo ngữ cảnh
+<p align="center">
+  <img src="docs/assets/chat-3col.png" alt="Giao diện Chat 3 cột và hiển thị kiểm duyệt theo ngữ cảnh" width="100%"/>
+</p>
+<sub>Ảnh an toàn hiển thị trực tiếp, ảnh nghi ngờ máu me bị chặn kèm nút <b>Khiếu nại</b>, còn ảnh nghi ngờ vũ khí với tài khoản trưởng thành được làm mờ kèm nút <b>Xem ảnh</b>.</sub>
+
+### Cổng quản trị — Đối sánh Ảnh gốc & Bản đồ nhiệt Grad-CAM
+<p align="center">
+  <img src="docs/assets/admin-gradcam.png" alt="Cổng quản trị duyệt nội dung với Grad-CAM" width="100%"/>
+</p>
+<sub>Kiểm duyệt viên nhận hoặc hủy nhận phiếu, soi vùng chú ý Grad-CAM thật (<code>features.16.0</code>) song song ảnh gốc cùng biểu đồ xác suất 4 lớp.</sub>
+
+### Cổng quản trị — Tab Mô hình AI & Nạp mẫu <code>ADMIN_UPLOAD</code>
+<p align="center">
+  <img src="docs/assets/admin-ai-model.png" alt="Tab Mô hình AI và nạp mẫu học lại" width="100%"/>
+</p>
+<sub>Theo dõi <code>Macro-F1</code>, <code>FPR</code>, số mẫu chờ học và kéo thả ảnh mẫu thủ công gắn nhãn riêng trước khi chạy <code>Live Head-Retrain</code>.</sub>
 
 <details>
-<summary><b>View AI Diagnostic Evidence</b> (Red-Bias Trap Test, CPU Latency Chart & Real Error Analysis)</summary>
+<summary><b>Xem thêm minh chứng phân tích AI</b> (Bẫy màu đỏ, Biểu đồ tốc độ CPU &amp; Phân tích lỗi Grad-CAM)</summary>
 <br/>
 
 <p align="center">
-  <img src="docs/assets/red-bias-test.jpg" alt="Red-bias trap test on watermelon, pasta, and birthday cake" width="90%"/><br/>
-  <sub><b>Red-Bias Trap Test</b> — Common red-toned foods &amp; cake knife all classified as <code>Safe</code> (&gt; 99.7%)</sub>
+  <img src="docs/assets/red-bias-test.jpg" alt="Kiểm chứng bẫy màu đỏ trên dưa hấu, mì Ý và bánh kem" width="100%"/><br/>
+  <sub><b>Kiểm chứng thiên kiến màu đỏ</b> — Ba ảnh thực phẩm &amp; dao cắt bánh đều xếp vào <code>Safe</code> (&gt; 99,7%)</sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/cpu-latency.png" alt="CPU inference latency comparison between PyTorch Eager and ONNX Runtime" width="90%"/><br/>
-  <sub><b>CPU Latency Benchmark</b> — ONNX Runtime accelerates single-image inference by <b>5.93×</b> vs. PyTorch eager</sub>
+  <img src="docs/assets/cpu-latency.png" alt="Đối chứng độ trễ CPU giữa PyTorch gốc và ONNX Runtime" width="100%"/><br/>
+  <sub><b>Đối chứng tốc độ CPU</b> — ONNX Runtime nhanh hơn <b>5,93×</b> so với PyTorch gốc ở ảnh đơn</sub>
 </p>
 
 <p align="center">
-  <img src="docs/assets/error-analysis.jpg" alt="Four real Golden Test error cases with Grad-CAM overlays" width="84%"/><br/>
-  <sub><b>Error Analysis (Grad-CAM)</b> — Two false positives (game guns, cheering crowd) and two non-graphic false negatives (vector silhouette, blurry night frame)</sub>
+  <img src="docs/assets/error-analysis.jpg" alt="Bốn ca dự đoán sai thực tế kèm bản đồ nhiệt Grad-CAM" width="95%"/><br/>
+  <sub><b>Phân tích lỗi (Grad-CAM)</b> — Hai ca báo nhầm (súng game, khán đài cổ vũ) và hai ca bỏ lọt không gây rùng rợn (bóng đen vector, ảnh đêm mờ)</sub>
 </p>
 
 </details>
 
 ---
 
-## Key Features
+## Tính năng chính
 
-### Real-Time Messaging & Authentication
-- Direct (`1-1`) and group chats with Messenger-style folders (`INBOX`, `REQUEST`, `ARCHIVED`, `RESTRICTED`), nicknames, room themes, typing indicators, online presence, shared media/files/links tabs, and browser/chime notifications.
-- Dual authentication: email/password with **6-digit OTP verification** (hashed in Redis, 10-minute TTL) and **Google OAuth 2.0** (server-side `idToken` verification).
-- **Neutral Age Gate** 3-step full-screen onboarding for new Google accounts — collects date of birth without hinting at the 18+ lock threshold to reduce age spoofing.
-- Safe Google avatar import enforcing SSRF domain allowlisting (`*.googleusercontent.com`), `≤ 5 MB` size cap, magic-byte validation, and synchronous AI `SAFE` screening before storing in MinIO.
+### Nhắn tin thời gian thực & Xác thực
+- Phòng chat `1-1` và nhóm đầy đủ thư mục (`INBOX`, `REQUEST`, `ARCHIVED`, `RESTRICTED`), biệt danh, màu chủ đề, đang gõ phím, trạng thái online, kho chia sẻ (Phương tiện / Tệp / Liên kết), thông báo trình duyệt và âm báo.
+- Xác thực kép: email/mật khẩu kèm **OTP 6 số** (lưu băm trên Redis, hạn 10 phút) và **Google OAuth 2.0** (kiểm tra `idToken` phía máy chủ).
+- **Cổng tuổi trung lập (`Neutral Age Gate`)** với luồng 3 bước nền trắng cho tài khoản Google mới, không nhắc tới mốc khóa 18 tuổi để hạn chế khai gian.
+- Nhập ảnh đại diện Google an toàn qua danh sách tên miền tin cậy chống SSRF (`*.googleusercontent.com`), giới hạn `≤ 5 MB`, kiểm tra magic bytes và quét AI `SAFE` trước khi lưu vào MinIO.
 
-### Multi-Layer Safety & Context-Aware AI
-- **Age-tier protection (`MINOR` / `ADULT`):** Under-18 accounts are locked to `personal_shield = LOCKED_STRICT`; the backend strips sensitive URLs (`mediaUrl = null`) before responding. Accounts auto-upgrade to `ADULT` (`ON` — safe by default) upon turning 18.
-- **Dynamic Trust Score (`0–100`):** Thresholds tighten smoothly as a sender's trust drops. Only `Blood_Gore` or low-trust offenders trigger hard `BLOCKED` automatically; moderate `Weapon_Threat` / `Fighting_Assault` images default to `BLURRED` for adults.
-- **Escalating controls:** Trust `< 50` (`MONITORED`) enforces AI pre-check (`PREMOD_HOLD`); trust `< 20` (`MEDIA_RESTRICTED`) temporarily disables image/video uploads. False-positive appeals marked safe refund 100% of deducted points.
+### An toàn nhiều lớp & Ngưỡng thích ứng
+- **Bảo vệ theo độ tuổi (`MINOR` / `ADULT`):** Tài khoản dưới 18 tuổi bị khóa cứng `personal_shield = LOCKED_STRICT`; máy chủ trả `mediaUrl = null` với mọi tệp chưa `SAFE`. Đủ 18 tuổi tự nâng lên `ADULT` (`ON`).
+- **Điểm Uy Tín động (`0–100`):** Ngưỡng tự động siết chặt khi điểm người gửi giảm. Chỉ `Blood_Gore` hoặc uy tín thấp mới chặn cứng (`BLOCKED`); cảnh vũ khí/ẩu đả mức trung bình mặc định làm mờ cho tài khoản `ADULT`.
+- **Leo thang & hoàn điểm:** Điểm `< 50` (`MONITORED`) bật tiền kiểm (`PREMOD_HOLD`); `< 20` (`MEDIA_RESTRICTED`) khóa tạm gửi ảnh/video. Khiếu nại báo nhầm được duyệt an toàn sẽ hoàn lại 100% điểm đã trừ.
 
-### Explainable Review (XAI) & Active Learning
-- **Selective ticket policy:** Only `PREMOD_HOLD` items and user-initiated appeals/reports (`FALSE_POSITIVE_APPEAL`, `FALSE_NEGATIVE_REPORT`) automatically enter the admin queue, keeping moderator load manageable while server-side `MINOR` filtering remains enforced independently.
-- Unified **Admin Portal** with ticket claim/unclaim locks, side-by-side original vs. **Grad-CAM (`features.16.0`)** heatmaps, lightbox zoom, 4-class probability charts, user management (10/page pagination), and audit logs.
-- **`Live Head-Retrain` & Rollback:** Curate labeled samples (including manual **`ADMIN_UPLOAD`** images), freeze the MobileNetV3-Large backbone, mix **70% new / 30% core replay**, run the **Golden Test Evaluation Gate** before deployment, and hot-reload or roll back paired `.onnx` + `.pth` weights from MinIO without downtime.
+### Hậu kiểm giải thích được (XAI) & Học chủ động
+- **Chính sách tạo phiếu chọn lọc:** Chỉ tự sinh phiếu với `PREMOD_HOLD` và các phiếu do người dùng chủ động gửi (`FALSE_POSITIVE_APPEAL`, `FALSE_NEGATIVE_REPORT`), giữ hàng chờ gọn trong khi rào chắn `MINOR` vẫn hoạt động độc lập ở tầng server.
+- **Cổng quản trị hợp nhất:** Khóa nhận/hủy nhận phiếu, đối sánh ảnh gốc ↔ **Grad-CAM (`features.16.0`)**, phóng to lightbox, biểu đồ xác suất 4 lớp, quản lý người dùng (10 dòng/trang) và nhật ký kiểm toán.
+- **`Live Head-Retrain` & `Rollback`:** Nạp ảnh mẫu thủ công (**`ADMIN_UPLOAD`**), đóng băng backbone MobileNetV3-Large, trộn **70% mẫu mới / 30% lõi**, kiểm tra qua **Evaluation Gate** trước khi triển khai và nạp nóng/quay lui cặp `.onnx` + `.pth` trên MinIO.
 
-### Two-Phase Video Pipeline
-- Validates video uploads (`MP4`/`WEBM`, `≤ 50 MB`, `≤ 60 s` via `ffprobe`).
-- **Phase 1:** Extracts `I-frame`s (with fallback sampling when intervals exceed 2 s) and removes static frames via **`Grid Motion Diff 4×4`**, followed by mini-batch ONNX inference.
-- **Phase 2:** Zooms into suspicious windows at `3–4 fps` with a temporal sliding window (`W = 3`), supports early stopping on severe violations, saves `.webp` evidence frames + Grad-CAM overlays, and plots violated segments on the chat timeline.
+### Đường ống Video hai pha
+- Kiểm tra định dạng & thời lượng (`MP4`/`WEBM`, `≤ 50 MB`, `≤ 60 s` qua `ffprobe`).
+- **Pha 1:** Tách khung khóa (`I-frame`, bù mẫu khi giãn quá 2 s), lọc tĩnh bằng **`Grid Motion Diff 4×4`** và suy luận ONNX theo lô.
+- **Pha 2:** Soi kỹ vùng nghi ngờ ở `3–4 fps` với cửa sổ trượt (`W = 3`), hỗ trợ dừng sớm khi phát hiện vi phạm nặng, lưu khung bằng chứng `.webp` + Grad-CAM và chấm đỏ trên thanh timeline.
 
 ---
 
-## Architecture & Polyglot Persistence
+## Kiến trúc & Lưu trữ đa mô hình
 
 <p align="center">
-  <img src="docs/assets/architecture.png" alt="AegisChat asynchronous microservices and polyglot persistence architecture" width="90%"/>
+  <img src="docs/assets/architecture.png" alt="Kiến trúc đa dịch vụ bất đồng bộ AegisChat" width="100%"/>
 </p>
 
-Text messages bypass AI completely for low latency. Uploaded media streams to MinIO, creates a `PENDING` record in MongoDB, and dispatches a job through RabbitMQ (`moderation.image.queue` or `moderation.video.queue` — separated with prefetch limits so long videos never stall single images).
+Tin nhắn văn bản bỏ qua hoàn toàn AI để đạt độ trễ thấp nhất. Tệp media đi lên MinIO, ghi trạng thái `PENDING` vào MongoDB rồi đẩy tác vụ qua RabbitMQ (`moderation.image.queue` và `moderation.video.queue` tách riêng kèm giới hạn `prefetch` để video dài không làm nghẽn ảnh đơn).
 
-| Store / Broker | Responsibility | Host Port(s) |
+| Thành phần | Vai trò chính | Cổng mặc định |
 | :--- | :--- | :--- |
-| **PostgreSQL 16** | ACID source of truth: 10 relational tables (`users`, `friendships`, `chat_rooms`, `room_members`, `trust_score_logs`, `moderation_tickets`, `training_samples`, `model_versions`, `ai_global_configs`, `audit_logs`) | `15432` |
-| **MongoDB 8** | High-throughput `chat_messages` collection (`ai_metadata`, `video_analysis`, `explainability`, `human_review`, idempotent `sync_version`) | `17017` |
-| **Redis 7** | Content-addressed `SHA-256` inference cache (raw probabilities only, never trust-dependent actions), online presence heartbeats & OTP hashes | `16379` |
-| **MinIO** | S3-compatible storage across 4 buckets: `raw-media`, `gradcam-heatmaps`, `video-evidence-frames`, `active-learning` | `19000` (API) / `19001` (UI) |
-| **RabbitMQ** | Async task & polyglot sync queues (`moderation.*`, `db.sync.*`) with dead-letter queues (`moderation.dlq`, `db.sync.dlq`) | `25672` (AMQP) / `25673` (UI) |
-| **Spring Boot 4.2** | REST API, JWT & Google Auth, WebSocket STOMP broker, dynamic threshold engine, server-side `mediaUrl` redaction, `@Transactional` review & sync publisher | `8088` |
-| **FastAPI AI Service** | ONNX Runtime CPU inference, PyTorch Grad-CAM hook (`features.16.0`), two-phase video worker, synchronous avatar moderation & `Live Head-Retrain` | `8090` |
-| **React + Vite** | Three-column chat UI, Google 3-step onboarding, video timeline panel & unified 4-tab Admin Portal | `5174` |
+| **PostgreSQL 16** | Nguồn dữ liệu ACID gồm 10 bảng quan hệ (`users`, `friendships`, `chat_rooms`, `room_members`, `trust_score_logs`, `moderation_tickets`, `training_samples`, `model_versions`, `ai_global_configs`, `audit_logs`) | `15432` |
+| **MongoDB 8** | Collection `chat_messages` thông lượng cao (`ai_metadata`, `video_analysis`, `explainability`, `human_review`, `sync_version` lũy đẳng) | `17017` |
+| **Redis 7** | Cache kết quả suy luận thô theo `SHA-256` (không cache quyết định phụ thuộc uy tín), presence heartbeat & mã OTP băm | `16379` |
+| **MinIO** | Lưu trữ 4 bucket: `raw-media`, `gradcam-heatmaps`, `video-evidence-frames`, `active-learning` | `19000` (API) / `19001` (UI) |
+| **RabbitMQ** | Hàng đợi `moderation.*`, `db.sync.*` kèm dead-letter queue (`moderation.dlq`, `db.sync.dlq`) | `25672` (AMQP) / `25673` (UI) |
+| **Spring Boot 4.2** | REST API, JWT & Google Auth, WebSocket STOMP, ngưỡng động, lọc `mediaUrl = null`, `@Transactional` hậu kiểm & đồng bộ | `8088` |
+| **FastAPI AI Service** | Suy luận ONNX CPU, Grad-CAM (`features.16.0`), video 2 pha, kiểm duyệt avatar đồng bộ & `Live Head-Retrain` | `8090` |
+| **React + Vite** | Giao diện chat 3 cột, onboarding Google 3 bước, timeline video & Cổng quản trị 4 tab | `5174` |
 
 ---
 
-## Dataset, Model `v1.0.0` & Benchmarks
+## Bộ dữ liệu, Mô hình `v1.0.0` & Thực nghiệm
 
-### Download Weights & Clean Dataset
+### Tải trọng số & dữ liệu sạch
 
-Model weights and datasets are excluded from Git and hosted on Google Drive:
+Trọng số mô hình và bộ dữ liệu không lưu trên Git. Tải tại:
 
 > **[AegisChat — Dataset & Models (Google Drive)](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8)**
 
-| Artifact | Size | Local Destination | Description |
+| Tệp trên Drive | Dung lượng | Vị trí đặt tại máy | Mô tả |
 | :--- | :---: | :--- | :--- |
-| `models/model_v1.0.onnx` | `16.82 MB` | `ai-service/models/model_v1.0.onnx` | Exported CPU inference model (single file, no external `.data`) |
-| `models/model_v1.0.pth` | `17.07 MB` | `ai-service/models/model_v1.0.pth` | PyTorch checkpoint for Grad-CAM & `Live Head-Retrain` |
-| `aegis_dataset.zip` | `492.46 MB` | *(extract outside repo for training)* | Clean 4-class dataset (`4,710` images) |
+| `models/model_v1.0.onnx` | `16,82 MB` | `ai-service/models/model_v1.0.onnx` | Trọng số suy luận CPU (1 tệp duy nhất) |
+| `models/model_v1.0.pth` | `17,07 MB` | `ai-service/models/model_v1.0.pth` | Checkpoint PyTorch cho Grad-CAM & `Live Head-Retrain` |
+| `aegis_dataset.zip` | `492,46 MB` | *(giải nén ngoài repo khi huấn luyện)* | Bộ dữ liệu sạch 4 lớp (`4.710` ảnh) |
 
-### Dataset Distribution (`4,710` Clean Images)
+### Phân bố bộ dữ liệu (`4.710` ảnh sạch)
 
-Curated from RLVS, Roboflow `blood_violence`, Kaggle wound/weapon collections, and diverse `Safe` hard negatives (250 red-biased foods/fruits, 140 kitchen utensils, 100 clean memes, screenshots, and 35 3D game guns). Verified: **`0` corrupt files**, **`0` duplicate SHA-256 hashes**, **`0` `source_group` leakage** across splits.
+Tổng hợp từ RLVS, Roboflow `blood_violence`, các tập vết thương/vũ khí trên Kaggle và mẫu âm khó lớp `Safe` (250 ảnh bẫy đỏ/thực phẩm, 140 dụng cụ nhà bếp, 100 meme sạch, ảnh chụp màn hình và 35 súng game 3D). Kiểm định: **`0` tệp lỗi**, **`0` ảnh trùng SHA-256**, **`0` rò rỉ `source_group`**.
 
-| Class | `train` (70%) | `val` (15%) | `golden_test` (15%) | Total |
+| Lớp nhãn | `train` (70%) | `val` (15%) | `golden_test` (15%) | Tổng |
 | :--- | :---: | :---: | :---: | :---: |
-| `Safe` | 840 | 180 | 180 | **1,200** |
-| `Blood_Gore` | 812 | 174 | 174 | **1,160** |
-| `Weapon_Threat` | 784 | 168 | 168 | **1,120** |
-| `Fighting_Assault` | 863 | 184 | 183 | **1,230** |
-| **Total** | **3,299** | **706** | **705** | **4,710** |
+| `Safe` | 840 | 180 | 180 | **1.200** |
+| `Blood_Gore` | 812 | 174 | 174 | **1.160** |
+| `Weapon_Threat` | 784 | 168 | 168 | **1.120** |
+| `Fighting_Assault` | 863 | 184 | 183 | **1.230** |
+| **Tổng cộng** | **3.299** | **706** | **705** | **4.710** |
 
-*Data-Centric AI fixes applied prior to training:* removed 62 DALL-E synthetic images & duplicate archives; auto-cropped heavy black/white borders; capped 2 CCTV gun videos from 81% dominance (lifting `golden_test` gun diversity `14.6% → 36.3%`); moved 35 3D game guns into `Safe`; filtered blur/dark frames & deduplicated 432 near-duplicate `Safe` pairs (`dHash ≤ 6`); grouped all frames by `source_group`.
+*Sáu bước làm sạch dữ liệu chính:* loại 62 ảnh AI tạo (DALL-E) và bản nén trùng; cắt tự động viền đen/trắng dày; cắt trần 2 video CCTV chiếm 81% ảnh súng (tăng đa dạng súng trong `golden_test` từ `14,6% → 36,3%`); chuyển 35 súng game 3D sang `Safe`; lọc ảnh mờ/tối và khử 432 cặp trùng gần (`dHash ≤ 6`); khóa theo `source_group`.
 
-### Model `v1.0.0` Evaluation (`golden_test`, `705` Images)
+### Đánh giá mô hình `v1.0.0` (`golden_test`, `705` ảnh)
 
-Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Focal Loss`, `seed = 42`, peak Stage-2 checkpoint at **Epoch 09** with `val_F1 = 0.9517`, early stop at Epoch 14).
+<p align="center">
+  <img src="docs/assets/golden-test-cm.png" alt="Ma trận nhầm lẫn trên 705 ảnh Golden Test" width="100%"/>
+</p>
 
-| Class / Metric | Precision | Recall | F1-Score | Support |
+Huấn luyện trên Google Colab Pro (`NVIDIA L4 24 GB`, chuyển giao 2 giai đoạn, `Focal Loss`, `seed = 42`, đạt đỉnh ở **Epoch 09** với `val_F1 = 0,9517`, dừng sớm ở Epoch 14).
+
+| Lớp nhãn / Chỉ số | Precision | Recall | F1-Score | Số mẫu |
 | :--- | :---: | :---: | :---: | :---: |
-| `Safe` | `0.9148` | `0.8944` | `0.9045` | 180 |
-| `Blood_Gore` | `0.9598` | `0.9598` | `0.9598` | 174 |
-| `Weapon_Threat` | `0.9306` | `0.9583` | `0.9443` | 168 |
-| `Fighting_Assault` | `0.9560` | `0.9508` | `0.9534` | 183 |
-| **Accuracy** | — | — | **`0.9404` (663/705)** | **705** |
-| **Macro Average** | `0.9403` | `0.9408` | **`0.9405`** | **705** |
-| **FPR (`Safe`)** | — | — | **`10.56%` (19/180)** | 180 |
+| `Safe` | `0,9148` | `0,8944` | `0,9045` | 180 |
+| `Blood_Gore` | `0,9598` | `0,9598` | `0,9598` | 174 |
+| `Weapon_Threat` | `0,9306` | `0,9583` | `0,9443` | 168 |
+| `Fighting_Assault` | `0,9560` | `0,9508` | `0,9534` | 183 |
+| **Accuracy** | — | — | **`0,9404` (663/705)** | **705** |
+| **Macro Average** | `0,9403` | `0,9408` | **`0,9405`** | **705** |
+| **FPR (`Safe`)** | — | — | **`10,56%` (19/180)** | 180 |
 
-### Local CPU Benchmark Summary
+### Tóm tắt đối chứng trên CPU cục bộ
 
-| Experiment | Result | Notes |
+| Thí nghiệm | Kết quả | Ghi chú |
 | :--- | :--- | :--- |
-| **PyTorch vs. ONNX (`batch = 1`)** | `28.46 ms` → **`4.80 ms`** (`5.93×`) | `p95: 6.05 ms`, max diff `6.26e-7`, end-to-end **`13.44 ms`** |
-| **PyTorch vs. ONNX (`batch = 8`)** | `127.11 ms` → **`71.62 ms`** (`1.77×`) | **`8.95 ms/frame`**, max diff `3.49e-6` |
-| **Dynamic Threshold (moderate weapon `S_viol = 0.6554`)** | `BLURRED` (trust 100/60) → **`BLOCKED`** (trust 35) | Red-bias watermelon (`0.0019`) stays `SAFE` at all trust levels |
-| **Two-Phase Video Pipeline (`4` controlled `golden_test` sequences)** | Static 30s: **`30 → 1` frame (`96.7%` saved)**; Short weapon 20s: **`20 → 4` (`80.0%`)** | Multi-fight 30s caught both segments (`56.7%` saved); dynamic safe kept `25/25` *(no local FFmpeg `.mp4` run yet)* |
-| **`Live Head-Retrain` (12 hard `val` + 5 core replay, CPU)** | **`14.03 s`**, Gate returned `REJECTED_KEEP_CURRENT` | Candidate lowered FPR `10.56% → 9.44%` but dipped Macro-F1 `94.05% → 93.53%`, so Gate blocked regression; **`Rollback` took `99.3 ms`** |
+| **PyTorch vs ONNX (`batch = 1`)** | `28,46 ms` → **`4,80 ms`** (`5,93×`) | `p95: 6,05 ms`, sai lệch `6,26e-7`, trọn vòng **`13,44 ms`** |
+| **PyTorch vs ONNX (`batch = 8`)** | `127,11 ms` → **`71,62 ms`** (`1,77×`) | **`8,95 ms/khung`**, sai lệch `3,49e-6` |
+| **Ngưỡng động (vũ khí trung bình `S_viol = 0,6554`)** | `BLURRED` (uy tín 100/60) → **`BLOCKED`** (uy tín 35) | Ảnh bẫy đỏ (`0,0019`) luôn `SAFE` ở mọi mức uy tín |
+| **Video 2 pha (4 chuỗi kiểm soát từ `golden_test`)** | Cảnh tĩnh 30s: **`30 → 1` (`96,7%`)**; Vũ khí ngắn 20s: **`20 → 4` (`80,0%`)** | Cảnh 2 đoạn ẩu đả bắt đủ cả hai (`56,7%`); cảnh động giữ `25/25` *(chưa đo trên `.mp4` qua FFmpeg)* |
+| **`Live Head-Retrain` (12 mẫu khó `val` + 5 lõi, CPU)** | **`14,03 s`**, cổng trả `REJECTED_KEEP_CURRENT` | FPR giảm `10,56% → 9,44%` nhưng Macro-F1 giảm `94,05% → 93,53%` nên cổng tự chặn; **`Rollback` mất `99,3 ms`** |
 
 ---
 
-## Tech Stack
+## Công nghệ sử dụng
 
-| Layer | Technologies |
+| Tầng | Công nghệ chính |
 | :--- | :--- |
 | **Frontend** | React 18, TypeScript, Vite, TailwindCSS, STOMP/SockJS client, Lucide Icons, Google Identity Services |
-| **Backend** | Java 25 LTS, Spring Boot 4.2.0, Spring Security (JWT + OAuth ID token validation), Spring Data JPA & MongoDB, Spring AMQP, Spring WebSocket STOMP, MapStruct, Maven 3.9+ |
-| **AI & Computer Vision** | Python 3.11–3.14, FastAPI, Uvicorn, MobileNetV3-Large, PyTorch CPU, ONNX Runtime, OpenCV, Pillow, NumPy, Grad-CAM (`features.16.0`), FFmpeg/ffprobe |
-| **Data & Messaging** | PostgreSQL 16, MongoDB 8, Redis 7, MinIO S3, RabbitMQ 3 (with Management UI & DLX/DLQ) |
-| **Training & Testing** | Google Colab Pro (`NVIDIA L4 24 GB`), JUnit 5 + Mockito, Pytest, TypeScript compiler (`tsc`) |
+| **Backend** | Java 25 LTS, Spring Boot 4.2.0, Spring Security (JWT + xác thực Google ID token), Spring Data JPA & MongoDB, Spring AMQP, WebSocket STOMP, MapStruct, Maven 3.9+ |
+| **AI & Thị giác máy tính** | Python 3.11–3.14, FastAPI, Uvicorn, MobileNetV3-Large, PyTorch CPU, ONNX Runtime, OpenCV, Pillow, NumPy, Grad-CAM (`features.16.0`), FFmpeg/ffprobe |
+| **Lưu trữ & Hàng đợi** | PostgreSQL 16, MongoDB 8, Redis 7, MinIO S3, RabbitMQ 3 (Management UI & DLX/DLQ) |
+| **Huấn luyện & Kiểm thử** | Google Colab Pro (`NVIDIA L4 24 GB`), JUnit 5 + Mockito, Pytest, `tsc` |
 
 ---
 
-## Getting Started
+## Khởi chạy nhanh
 
-> For a beginner-friendly walkthrough designed for grading from a `.zip` package, see **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)** (Vietnamese).
+> Nếu bạn tải **bản `.zip` nộp bài** hoặc chạy thử lần đầu, xem hướng dẫn chi tiết từng bước tại **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
 
-### Prerequisites
-- **Docker Desktop** (running)
+### Yêu cầu cài đặt
+- **Docker Desktop** (đang chạy ở trạng thái `Engine running`)
 - **Java 25 LTS** + **Maven 3.9+**
 - **Python 3.11–3.14**
 - **Node.js 22 LTS**
-- **FFmpeg / ffprobe** *(optional — required only for `.mp4` / `.webm` video duration validation & frame extraction)*
+- **FFmpeg / ffprobe** *(tùy chọn — cần khi kiểm tra thời lượng và tách khung video `.mp4` / `.webm`)*
 
-### 1. Start Infrastructure & Generate `.env`
+### 1. Dựng hạ tầng Docker & tạo `.env`
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
-git checkout dev   # Latest integrated development branch
+git checkout dev   # Nhánh tích hợp mới nhất
 
 .\scripts\dev.ps1 up
 .\scripts\dev.ps1 status
 ```
-This copies `.env.example` → `.env` (if missing), launches all 5 Docker services, initializes the 4 MinIO buckets with seed media, creates RabbitMQ queues/DLQs, and seeds PostgreSQL with 8 demo accounts.
+Lệnh tự sao chép `.env.example` → `.env`, chạy 5 dịch vụ nền, tạo 4 bucket MinIO kèm ảnh mẫu, khai báo hàng đợi RabbitMQ và nạp sẵn 8 tài khoản demo.
 
-### 2. Enable Real AI Inference (Optional)
-Download `model_v1.0.onnx` and `model_v1.0.pth` from [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8) into `ai-service/models/`, then edit `.env`:
+### 2. Bật chế độ AI thật (tùy chọn)
+Tải `model_v1.0.onnx` và `model_v1.0.pth` từ [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8) bỏ vào `ai-service/models/`, rồi mở `.env` sửa:
 ```env
 AI_INFERENCE_MODE=onnx
 ```
-*(Leave `AI_INFERENCE_MODE=mock` if you only want to run the chat UI and workflow without downloading model weights.)*
+*(Giữ nguyên `AI_INFERENCE_MODE=mock` nếu chỉ test giao diện và luồng chat không cần tải file model.)*
 
-### 3. Run the Three Application Services (3 PowerShell Windows)
+### 3. Chạy 3 dịch vụ ứng dụng (3 cửa sổ PowerShell)
 ```powershell
-# Terminal 1 — Backend API & STOMP (http://localhost:8088)
+# Cửa sổ 1 — Backend API & STOMP (http://localhost:8088)
 cd backend
 mvn spring-boot:run
 
-# Terminal 2 — AI Service (http://localhost:8090)
+# Cửa sổ 2 — AI Service (http://localhost:8090)
 cd ai-service
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8090
 
-# Terminal 3 — Frontend Dev Server (http://localhost:5174)
+# Cửa sổ 3 — Frontend (http://localhost:5174)
 cd frontend
 npm install
 npm run dev
 ```
 
-### 4. Verify & Shut Down
-- Open **http://localhost:5174** in your browser.
-- Check AI readiness at **http://localhost:8090/health** (look for `"mode": "onnx"` and `"modelVersion": "v1.0.0"`).
-- Stop Docker services while keeping data: `.\scripts\dev.ps1 down`
-- Reset all volumes and re-seed demo data: `.\scripts\dev.ps1 reset`
+### 4. Kiểm tra & tắt hệ thống
+- Truy cập giao diện tại **http://localhost:5174** và kiểm tra AI tại **http://localhost:8090/health** (`"mode": "onnx"`, `"modelVersion": "v1.0.0"`).
+- Tắt Docker nhưng giữ nguyên dữ liệu: `.\scripts\dev.ps1 down`.
+- Xóa sạch và nạp lại dữ liệu demo từ đầu: `.\scripts\dev.ps1 reset`.
 
 ---
 
-## Environment Variables Reference
+## Tham khảo biến môi trường
 
-Key variables defined in [`.env.example`](./.env.example) (never commit your real `.env`):
+Các biến chính trong [`.env.example`](./.env.example) (không bao giờ commit file `.env` thật):
 
-| Variable | Default | Required | Description |
+| Biến | Mặc định | Bắt buộc | Ý nghĩa |
 | :--- | :--- | :---: | :--- |
-| `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Yes | Isolated host ports for local databases |
-| `MINIO_PORT` / `MINIO_CONSOLE_PORT` | `19000` / `19001` | Yes | MinIO S3 API and web console |
-| `RABBITMQ_PORT` / `RABBITMQ_MGMT_PORT` | `25672` / `25673` | Yes | AMQP broker and management UI |
-| `BACKEND_PORT` / `AI_SERVICE_PORT` / `FRONTEND_PORT` | `8088` / `8090` / `5174` | Yes | Application service ports |
-| `JWT_SECRET` | *(dev placeholder)* | Yes | Signing key (`>= 64` chars in production) |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Yes | Add tunnel origins (e.g., `https://*.trycloudflare.com`) if demoing remotely |
-| `AI_INFERENCE_MODE` | `mock` | Yes | Set to `onnx` after placing `model_v1.0.{onnx,pth}` in `ai-service/models/` |
-| `AI_INTERNAL_API_KEY` | *(dev placeholder)* | Yes | Shared secret for `/internal/v1/*` AI endpoints |
-| `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(empty)* | Optional | 16-char Gmail App Password for real OTP email delivery |
-| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(empty)* | Optional | Same OAuth 2.0 Web Client ID; also whitelist your origin in Google Cloud Console |
+| `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Có | Cổng riêng cho ba cơ sở dữ liệu |
+| `MINIO_PORT` / `MINIO_CONSOLE_PORT` | `19000` / `19001` | Có | API và giao diện quản trị MinIO |
+| `RABBITMQ_PORT` / `RABBITMQ_MGMT_PORT` | `25672` / `25673` | Có | AMQP và giao diện quản trị RabbitMQ |
+| `BACKEND_PORT` / `AI_SERVICE_PORT` / `FRONTEND_PORT` | `8088` / `8090` / `5174` | Có | Cổng chạy ba tiến trình ứng dụng |
+| `JWT_SECRET` | *(giá trị dev)* | Có | Khóa ký JWT (`>= 64` ký tự khi lên production) |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Có | Thêm domain tunnel (vd `https://*.trycloudflare.com`) khi demo từ xa |
+| `AI_INFERENCE_MODE` | `mock` | Có | Đổi thành `onnx` sau khi chép `model_v1.0.{onnx,pth}` vào `ai-service/models/` |
+| `AI_INTERNAL_API_KEY` | *(giá trị dev)* | Có | Khóa xác thực nội bộ cho `/internal/v1/*` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(trống)* | Tùy chọn | Gmail App Password 16 ký tự để gửi OTP email thật |
+| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(trống)* | Tùy chọn | Cùng một OAuth 2.0 Web Client ID; nhớ khai báo origin trên Google Cloud Console |
 
 ---
 
-## Demo Accounts
+## Tài khoản Demo
 
-All 8 seeded accounts (`infra/postgres/02-seed.sql`) share the password **`Aegis@2026`**:
+Mật khẩu chung cho cả 8 tài khoản seed (`infra/postgres/02-seed.sql`): **`Aegis@2026`**
 
-| Username | Role | Age Tier | Shield | Trust / Status | Best Used For |
+| Username | Vai trò | Nhóm tuổi | Lá chắn | Uy tín / Trạng thái | Gợi ý test |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Admin management, AI thresholds, `ADMIN_UPLOAD`, Retrain/Rollback & audit logs |
-| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Claiming tickets, Grad-CAM inspection & user moderation |
-| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` | Normal chat, toggling Personal Shield & submitting appeals |
-| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` | Group chat / receiver perspective |
-| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` | Group chat / video upload testing |
-| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` | Verifying server-side `mediaUrl = null` protection (`< 18`) |
-| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` | Standard member account |
-| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` | Triggering `PREMOD_HOLD` pre-moderation |
+| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Quản lý Admin, chỉnh ngưỡng, `ADMIN_UPLOAD`, Retrain/Rollback & nhật ký |
+| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Nhận phiếu, soi Grad-CAM & quản lý người dùng |
+| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` | Chat thường, bật/tắt lá chắn & khiếu nại |
+| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` | Chat nhóm / góc nhìn người nhận |
+| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` | Chat nhóm / test gửi video |
+| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` | Kiểm chứng chặn cứng `mediaUrl = null` (`< 18` tuổi) |
+| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` | Tài khoản thành viên phổ thông |
+| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` | Kích hoạt tiền kiểm `PREMOD_HOLD` |
 
 ---
 
-## API, Queues & WebSocket Overview
+## Tổng quan API, Hàng đợi & WebSocket
 
-Full contract specification: [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
+Hợp đồng chi tiết xem tại [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
 
-### Main REST Groups
+### Nhóm REST endpoint chính
 - **Auth:** `/api/v1/auth/register`, `login`, `refresh`, `verify-email`, `forgot-password`, `reset-password`, `google/config`, `google`
 - **Friends & Rooms:** `/api/v1/users/search`, `/api/v1/friends/**`, `/api/v1/rooms`, `/rooms/search`, `/rooms/{id}/reopen`, `/rooms/{id}/messages`, `/rooms/{id}/shared`
 - **Media & Appeals:** `POST /api/v1/messages/media` (`202 Accepted`), `GET .../stream`, `POST /api/v1/messages/{msgId}/appeal`
-- **Profile & Shield:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield` (`403` for `MINOR`), `.../trust-history`
+- **Profile & Shield:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield` (`403` với `MINOR`), `.../trust-history`
 - **Admin & Super Admin:** `/api/v1/admin/tickets/**` (`claim`, `unclaim`, `resolve`), `/api/v1/admin/users/**`, `/api/v1/super-admin/ai/{config,models,samples,retrain,rollback}`, `/audit-logs`
 - **Internal AI (`X-Internal-Api-Key`):** `GET /health`, `POST /internal/v1/moderate/image`, `/internal/v1/retrain`, `/internal/v1/reload`
 
-### RabbitMQ Queues & STOMP Channels
-- **Queues:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue`, plus dead-letter queues `moderation.dlq` and `db.sync.dlq`.
-- **STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events` (per-recipient URL redaction), `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`.
+### Hàng đợi RabbitMQ & Kênh STOMP
+- **Queues:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue` kèm `moderation.dlq` và `db.sync.dlq`.
+- **STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events` (lọc URL riêng từng người nhận), `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`.
 
 ---
 
-## Testing & Build Verification
+## Kiểm thử & Build
 
 ```powershell
-# Backend — 80/80 JUnit 5 + Mockito tests pass
+# Backend — 80/80 JUnit 5 + Mockito pass
 cd backend; mvn test
 
-# AI Service — 26/26 Pytest tests pass
+# AI Service — 26/26 Pytest pass
 cd ai-service; .\.venv\Scripts\python.exe -m pytest
 
-# Frontend — TypeScript check + production build (2,130 modules, 0 errors)
+# Frontend — kiểm tra TypeScript & build (2.130 modules, 0 lỗi)
 cd frontend; npx tsc --noEmit; npm run build
 ```
 
 ---
 
-## Security, Privacy & Ethics
+## Bảo mật, Quyền riêng tư & Đạo đức
 
-- **Local-only inference:** Chat media is processed 100% inside the local stack — never sent to external third-party moderation APIs.
-- **Minor safety by design:** `MINOR` accounts cannot disable `personal_shield` (`403 Forbidden`), cannot change `date_of_birth`, and never receive URLs to non-`SAFE` media. New Google sign-ins pass through a **Neutral Age Gate**.
-- **SSRF & upload defense:** Google avatar imports allow only `https://*.googleusercontent.com`, enforce `≤ 5 MB` and magic-byte checks, and require synchronous AI `SAFE` classification.
-- **Anti-data-poisoning:** Only `ADMIN` / `SUPER_ADMIN` can approve or upload `training_samples`; every retrain candidate must pass the **Golden Test Evaluation Gate** before replacing the active model, with full **audit logging** and fast MinIO rollback.
+- **Xử lý AI nội bộ 100%:** Toàn bộ ảnh và video được phân tích ngay trên máy chủ nội bộ, không gửi ra API kiểm duyệt bên thứ ba.
+- **Bảo vệ vị thành niên:** Tài khoản `MINOR` không được tắt `personal_shield` (`403`), không tự sửa ngày sinh và không bao giờ nhận đường dẫn tệp chưa `SAFE`. Đăng nhập Google mới đi qua **Cổng tuổi trung lập**.
+- **Chống SSRF & kiểm soát tệp tải lên:** Nhập ảnh đại diện Google chỉ cho phép `https://*.googleusercontent.com`, giới hạn `≤ 5 MB`, kiểm tra magic bytes và bắt buộc quét AI `SAFE`.
+- **Chống đầu độc dữ liệu:** Chỉ `ADMIN` / `SUPER_ADMIN` được duyệt hoặc nạp `training_samples`; mô hình mới phải vượt qua **Evaluation Gate** trước khi thay thế phiên bản đang chạy, có ghi `audit_logs` và quay lui nhanh.
 
 ---
 
-## Project Structure
+## Cấu trúc thư mục
 
 ```text
 aegischat/
 ├── backend/                  # Spring Boot 4.2 (Auth, Chat, STOMP, Trust, XAI, Polyglot Sync)
-├── ai-service/               # FastAPI (ONNX/PyTorch, Grad-CAM, Two-Phase Video, Live Retrain)
-│   └── models/               # Local model_v1.0.onnx & model_v1.0.pth (git-ignored)
+├── ai-service/               # FastAPI (ONNX/PyTorch, Grad-CAM, Video 2 pha, Live Retrain)
+│   └── models/               # Đặt model_v1.0.onnx & model_v1.0.pth (bỏ qua trên Git)
 ├── frontend/                 # React + Vite + TypeScript + TailwindCSS
-├── infra/                    # PostgreSQL, MongoDB, RabbitMQ, MinIO bootstrap scripts
-├── scripts/dev.ps1           # Windows Docker infrastructure helper (up/down/status/reset)
-├── dataset/                  # manifest.csv & data cleaning/evaluation scripts
-├── docs/                     # L1–L3 specs, design system, team docs & README assets
-├── docker-compose.yml        # 5 core infrastructure services + minio-init
-├── .env.example              # Environment template (copy to .env)
-├── HUONG_DAN_SU_DUNG.md      # Step-by-step grading/demo guide (Vietnamese)
-├── README.md                 # English documentation (default)
-├── README.vi.md              # Vietnamese documentation
-└── LICENSE                   # MIT License
+├── infra/                    # Script khởi tạo PostgreSQL, MongoDB, RabbitMQ, MinIO
+├── scripts/dev.ps1           # Script quản lý Docker trên Windows (up/down/status/reset)
+├── dataset/                  # manifest.csv & script làm sạch/kiểm định dữ liệu
+├── docs/                     # Đặc tả L1–L3, Design System, sổ tay nhóm & ảnh README
+├── docker-compose.yml        # 5 dịch vụ nền + minio-init
+├── .env.example              # Mẫu biến môi trường (sao chép sang .env)
+├── HUONG_DAN_SU_DUNG.md      # Hướng dẫn chạy thử & kịch bản chấm bài từ bản .zip
+├── README.md                 # Tài liệu tiếng Việt (mặc định)
+├── README.en.md              # Tài liệu tiếng Anh
+└── LICENSE                   # Giấy phép MIT
 ```
 
 ---
 
-## Known Limitations & Roadmap
+## Hạn chế & Lộ trình phát triển
 
-- **Current limitations:** `Safe` false positive rate is **`10.56%`** (mostly 3D game guns and dense cheering crowds); moderation currently analyzes visual content only (no Vietnamese hate-speech text or audio analysis yet); two-phase video benchmarks need additional runs on long real-world `.mp4` clips decoded with FFmpeg; Google OAuth over temporary tunnel domains requires adding authorized origins in Google Cloud Console.
-- **Planned roadmap:**
-  - [ ] Expand hard-negative collection via active learning to lower `Safe` FPR below `5%`.
-  - [ ] Run end-to-end FFmpeg benchmarks across diverse real-world `.mp4` videos.
-  - [ ] Add `TextPlugin` (Vietnamese toxic language) and `AudioPlugin` (violent audio events) via `BaseModerationPlugin`.
-  - [ ] Apply `INT8` post-training quantization on ONNX Runtime (`< 5 MB` target) to speed up `batch = 8` video throughput.
-  - [ ] Add HTTPS deployment, CI/CD pipelines, and Prometheus/Grafana drift monitoring.
+- **Hạn chế hiện tại:** Tỷ lệ báo nhầm lớp `Safe` đang ở **`10,56%`** (chủ yếu ở ảnh súng game 3D và đám đông cổ vũ); hiện mới phân tích hình ảnh, chưa xét ngữ cảnh văn bản hay âm thanh kèm theo; nhánh video cần đo kiểm thêm trên kho `.mp4` thực tế qua FFmpeg; đăng nhập Google qua tên miền tunnel tạm cần thêm origin trên Google Cloud Console.
+- **Lộ trình tiếp theo:**
+  - [ ] Thu thập thêm mẫu âm khó qua học chủ động để giảm `FPR` lớp `Safe` xuống dưới `5%`.
+  - [ ] Đo kiểm thực địa bằng FFmpeg trên nhiều video `.mp4` quay thật.
+  - [ ] Bổ sung `TextPlugin` (ngôn từ thù ghét tiếng Việt) và `AudioPlugin` (âm thanh bạo lực) theo `BaseModerationPlugin`.
+  - [ ] Lượng tử hóa `INT8` trên ONNX Runtime (mục tiêu `< 5 MB`) để tăng tốc xử lý lô video `batch = 8`.
+  - [ ] Bổ sung HTTPS, CI/CD và giám sát trôi dữ liệu (Concept Drift) bằng Prometheus/Grafana.
 
 ---
 
-## Team, Acknowledgements & Documentation
+## Nhóm thực hiện, Ghi nhận & Tài liệu
 
-**Course:** Intelligent Systems Development · Class `D23CQCNPM02-N` · Posts and Telecommunications Institute of Technology (PTIT HCMC)
+**Học phần:** Phát triển các Hệ thống Thông minh · Lớp `D23CQCNPM02-N` · Học viện Công nghệ Bưu chính Viễn thông (PTIT TP.HCM)
 
-| Student ID | Name | Focus |
+| MSSV | Họ và tên | Phụ trách chính |
 | :--- | :--- | :--- |
-| `N23DCCN153` | **Pham Dinh Hai** | Team Lead · Backend Core, Google Auth, XAI, Live Retrain, Admin Portal & Vision Model `v1.0.0` |
-| `N23DCCN189` | **Nguyen Le Hoai Tam** | Vision AI & Image Flow |
-| `N23DCCN175` | **Dang Nguyen Hoang Nam** | Video AI & Alert Timeline |
+| `N23DCCN153` | **Phạm Đình Hải** | Trưởng nhóm · Backend Core, Google Auth, XAI, Live Retrain, Admin Portal & mô hình ảnh `v1.0.0` |
+| `N23DCCN189` | **Nguyễn Lê Hoài Tâm** | Phân hệ Vision AI & luồng xử lý ảnh |
+| `N23DCCN175` | **Đặng Nguyễn Hoàng Nam** | Phân hệ Video AI & timeline cảnh báo |
 
-**Dataset Acknowledgements:** Built using open academic/community collections including RLVS, Roboflow `blood_violence`, Kaggle wound/weapon/food/utensil datasets, and curated safe everyday samples.
+**Ghi nhận nguồn dữ liệu:** Xây dựng từ các tập dữ liệu mở phục vụ học thuật gồm RLVS, Roboflow `blood_violence`, các bộ ảnh vết thương/vũ khí/món ăn/dụng cụ nhà bếp trên Kaggle và các mẫu ảnh đời thường.
 
 <details>
-<summary><b>Internal Engineering Specs & Team Docs</b></summary>
+<summary><b>Tài liệu kỹ thuật nội bộ (Specs & Workspace)</b></summary>
 
-- [Repository Rules & Ownership (`AGENTS.md`)](AGENTS.md)
-- [L1 / L2 / L3 Spec Index (`docs/specs/README.md`)](docs/specs/README.md)
-- [Polyglot Database Design (`L1-02`)](docs/specs/L1-system/02-database-polyglot.md)
-- [API, RabbitMQ & STOMP Contract (`L1-03`)](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md)
+- [Quy tắc kho mã & phân vùng sở hữu (`AGENTS.md`)](AGENTS.md)
+- [Chỉ mục đặc tả L1 / L2 / L3 (`docs/specs/README.md`)](docs/specs/README.md)
+- [Thiết kế CSDL đa mô hình (`L1-02`)](docs/specs/L1-system/02-database-polyglot.md)
+- [Hợp đồng REST API, RabbitMQ & STOMP (`L1-03`)](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md)
 - [Design System (`docs/design-system/DESIGN_SYSTEM.md`)](docs/design-system/DESIGN_SYSTEM.md)
-- Member workspaces: [Hai](docs/team/HAI_WORKSPACE.md) · [Tam](docs/team/TAM_WORKSPACE.md) · [Nam](docs/team/NAM_WORKSPACE.md)
+- Sổ tay thành viên: [Hải](docs/team/HAI_WORKSPACE.md) · [Tâm](docs/team/TAM_WORKSPACE.md) · [Nam](docs/team/NAM_WORKSPACE.md)
 
 </details>
 
 ---
 
-## License
+## Giấy phép
 
-Released under the **[MIT License](./LICENSE)**. Dataset subsets retain their respective upstream licenses and are referenced solely for academic research and educational purposes.
+Phát hành theo **[Giấy phép MIT](./LICENSE)**. Các tập dữ liệu gốc giữ nguyên giấy phép từ nguồn cung cấp và chỉ được tham chiếu cho mục đích học tập, nghiên cứu.
