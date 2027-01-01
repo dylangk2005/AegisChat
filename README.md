@@ -62,7 +62,7 @@ Trong cửa sổ trò chuyện ba cột, các hình ảnh an toàn luôn hiển 
 
 Kiểm duyệt viên có thể nhận hoặc hủy nhận từng phiếu duyệt để tránh hai người xử lý trùng một nội dung.
 
-Mỗi phiếu đặt ảnh gốc cạnh bản đồ nhiệt **Grad-CAM** (vùng tô màu chỉ ra nơi AI đang tập trung chú ý) cùng tỷ lệ dự đoán của bốn nhóm nội dung, giúp việc rà soát trở nên rõ ràng và chính xác hơn.
+Mỗi phiếu hiển thị lý do người dùng gửi kèm, đặt video hoặc ảnh gốc cạnh bản đồ nhiệt **Grad-CAM** (vùng tô màu chỉ ra nơi AI đang chú ý), thanh thời gian đánh dấu mốc vi phạm và tỷ lệ dự đoán bốn nhóm nội dung.
 
 ### Quản trị mô hình AI và kho mẫu học chủ động
 
@@ -177,7 +177,7 @@ Tính cả khâu tiền xử lý và phản hồi qua dịch vụ AI, mỗi ản
 | **Phân loại ảnh đơn (`batch = 1`)** | `28,46 ms` giảm còn **`4,80 ms`** (`5,93×`) | Trọn vòng dịch vụ chỉ `13,44 ms` trên CPU |
 | **Phân loại lô video (`batch = 8`)** | `127,11 ms` giảm còn **`71,62 ms`** (`1,77×`) | Trung bình **`8,95 ms`** cho mỗi khung hình |
 | **Ngưỡng động theo Điểm Uy Tín** | Làm mờ ở uy tín cao, chặn cứng ở uy tín thấp | Ảnh dưa hấu luôn được giữ là an toàn ở mọi mức |
-| **Video hai bước (4 chuỗi kiểm thử)** | Cảnh tĩnh giảm **`30 → 1`** (`96,7%`), vũ khí ngắn giảm **`20 → 4`** (`80,0%`) | Bắt đủ hai đoạn ẩu đả (`56,7%`) và giữ nguyên cảnh động (`25/25`) |
+| **Video hai bước (4 tệp MP4 qua FFmpeg)** | Cảnh tĩnh giảm **`30 → 1`** (`96,7%`, `1,57×`), vũ khí giảm **`20 → 3`** (`85,0%`, `1,36×`) | Bắt đủ hai đoạn ẩu đả (`83,3%`, `1,71×`), cảnh động an toàn không báo nhầm |
 | **Học lại mô hình trên CPU** | **`14,03 s`** mỗi chu kỳ | Tự kiểm định trước khi thay thế, quay lui nóng trong **`99,3 ms`** |
 
 ### Khả năng phân biệt với ảnh thực phẩm màu đỏ

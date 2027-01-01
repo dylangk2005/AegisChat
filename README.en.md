@@ -62,7 +62,7 @@ Suspected gore is blocked immediately with an **Appeal** button. Suspected weapo
 
 Moderators can claim or release each review ticket so two reviewers never work on the same case at once.
 
-Each ticket places the original photo beside its **Grad-CAM** heatmap (colored regions highlighting where the AI focused) and the predicted score for each class, making every decision easy to verify.
+Each ticket displays the user's appeal reason, places the video or original photo beside its **Grad-CAM** heatmap (colored regions highlighting where the AI focused), marks flagged timestamps on the timeline, and shows four-class probability scores.
 
 ### AI Model Management and Active Learning Queue
 
@@ -177,7 +177,7 @@ Including preprocessing and service overhead, each image finishes end to end in 
 | **Single image (`batch = 1`)** | `28.46 ms` down to **`4.80 ms`** (`5.93×`) | Full service round trip in `13.44 ms` on CPU |
 | **Video batch (`batch = 8`)** | `127.11 ms` down to **`71.62 ms`** (`1.77×`) | Averages **`8.95 ms`** per frame |
 | **Dynamic trust thresholds** | Blurred at high trust, blocked at low trust | Watermelon photo stays safe at every trust level |
-| **Two-step video (4 test clips)** | Still 30s reduced **`30 → 1`** (`96.7%`), weapon 20s reduced **`20 → 4`** (`80.0%`) | Caught both fight segments (`56.7%`) and kept dynamic safe frames (`25/25`) |
+| **Two-step video (4 real MP4s via FFmpeg)** | Still 30s reduced **`30 → 1`** (`96.7%`, `1.57×`), weapon 20s reduced **`20 → 3`** (`85.0%`, `1.36×`) | Caught both fight segments (`83.3%`, `1.71×`), dynamic safe clip caused zero false alarms |
 | **CPU retraining cycle** | **`14.03 s`** per run | Checked automatically before rollout, hot rollback in **`99.3 ms`** |
 
 ### Distinction on Red-Toned Food Photos
