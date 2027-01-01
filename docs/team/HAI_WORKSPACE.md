@@ -1,77 +1,89 @@
-# Sổ tay Cá nhân — Hải (Trưởng nhóm: Core, XAI, Active Learning & Quản trị)
+# Sổ tay Cá nhân: Hải (Trưởng nhóm)
 
-> **Vai trò:** Thiết kế lõi hệ thống (Java 25 LTS + Spring Boot 4.2 + FastAPI Core + React UI khung), xây dựng **Grad-CAM**, **Ngưỡng động theo `trust_score` & `MINOR`/`ADULT`**, **Entropy/Margin**, **Live Head-Retrain**, và giữ kỷ luật Git cho cả 3 thành viên.
+**Phạm vi phụ trách:** Lõi hệ thống (Java 25 LTS, Spring Boot 4.2, FastAPI Core, khung giao diện React), bản đồ nhiệt **Grad-CAM**, ngưỡng lọc động theo Điểm Uy Tín và độ tuổi, cơ chế phát hiện ca AI phân vân, học lại nhanh trên CPU và quản lý Git cho cả nhóm.
 
 ---
 
-## 1. Bản đồ Công việc của Bạn
-- **Specs L2 phụ trách:** `docs/specs/L2-features/hai/` (`F01` → `F05`)
-- **Checklist thi công:** [hai-tasks.md](../specs/L3-tasks/hai-tasks.md) (`H-01` → `H-10`)
-- **Thư mục sở hữu độc quyền:**
+## 1. Bản đồ công việc
+
+- **Tài liệu đặc tả L2:** `docs/specs/L2-features/hai/` (`F01` → `F05`)
+- **Danh sách đầu việc L3:** [hai-tasks.md](../specs/L3-tasks/hai-tasks.md) (`H-01` → `H-10`)
+- **Thư mục sở hữu riêng:**
   - `ai-service/`: `core/`, `xai/`, `retrain/`, `main.py`, `schemas.py`, `requirements.txt`
   - `backend/`: `config/`, `common/`, `auth/`, `friend/`, `room/`, `trust/`, `admin/`, `sync/`, `pom.xml`, `application.yml`
   - `frontend/src/`: `components/ui/`, `types/`, `services/`, `pages/`, `components/friends/`, `components/admin/`, `package.json`
 
 ---
 
-## 2. Giải thích Nhanh 4 Thuật toán AI bạn phụ trách
+## 2. Giải thích dễ hiểu 4 cơ chế AI phụ trách
 
-### 2.1. Ngưỡng Quyết định Động theo `trust_score` & Tài khoản (`F02`, `F03`)
-- **Vì sao cần:** Dùng 1 ngưỡng cố định dễ chặn nhầm ảnh game/tin tức của người dùng bình thường, nhưng lại quá lỏng với người hay spam bạo lực.
-- **Cách hoạt động:**
-  1. Từ Softmax 4 lớp, tính Điểm Bạo lực Tổng hợp $S_{\text{viol}} \in [0, 1]$ (ưu tiên nặng hơn cho `Blood_Gore` $\times 1.15$ và `Weapon_Threat` $\times 1.10$).
-  2. Phía **Người gửi**: nếu `trust_score >= 80`, giữ ngưỡng gốc ($\theta_{\text{blur}} = 0.45$, $\theta_{\text{block}} = 0.80$). Khi `trust_score` tụt trong `[20, 80)`, tự động trừ thêm $\Delta_{\text{trust}} = 0.25 \cdot \frac{80 - T_u}{60}$ để siết chặt hơn. Dưới `50` bật **Pre-moderation cứng (`PREMOD_HOLD`)**, dưới `20` khóa gửi media.
-  3. Phía **Người nhận**: `MINOR` (< 18 tuổi) khóa cứng chỉ xem `SAFE` (Backend ép `mediaUrl = null` với mọi ảnh nghi ngờ/`BLOCKED`); `ADULT` tùy chọn `Personal Shield` (`ON`/`OFF`).
+### 2.1. Ngưỡng quyết định động theo Điểm Uy Tín và độ tuổi (`F02`, `F03`)
 
-### 2.2. Entropy & Margin ("AI tự biết khi nào mình đang phân vân")
-- Nếu kết quả là `[Safe: 95%, Blood: 2%, Weapon: 2%, Fighting: 1%]` → AI rất chắc chắn.
-- Nếu là `[Safe: 46%, Blood: 43%, Weapon: 7%, Fighting: 4%]` → **Shannon Entropy** chuẩn hóa cao ($H_{\text{norm}} \ge 0.75$) và Margin ranh giới `Safe` vs `Bạo lực` quá sát ($M_{\text{sv}} = |P_{\text{Safe}} - \max_{c \neq \text{Safe}} P_c| \le 0.15$). (Chỉ xét khi $P_{\text{Safe}} \ge 0.20$ để không gắn cờ nhầm ca chắc chắn bạo lực nhưng kề 2 nhãn; và luôn có guard $P_{\text{Safe}} \ge 0.70 \rightarrow$ `SAFE` tránh giữ oan ảnh sạch).
-- Hệ thống tự gắn cờ `UNCERTAIN_AUTO_FLAG`, vẽ sẵn Grad-CAM và đẩy lên đầu hàng chờ `ADMIN`.
+Nếu chỉ dùng một ngưỡng lọc cố định, hệ thống rất dễ chặn nhầm ảnh đời thường của người dùng tốt nhưng lại quá lỏng với tài khoản hay gửi nội dung vi phạm.
 
-### 2.3. Grad-CAM ("Kính X-quang soi suy nghĩ của AI")
-- Thay vì trả kết quả "hộp đen", Grad-CAM tính gradient từ lớp dự đoán ngược về tầng tích chụm cuối của MobileNetV3 (`features.16.0`), tô đỏ/vàng đúng vùng ảnh (lưỡi dao, vết máu, cảnh ẩu đả) khiến AI ra quyết định và khoanh `activation_bbox`.
-- Khi AI đoán sai (ví dụ sốt cà chua thành máu me), `ADMIN` nhìn vùng đỏ trên Grad-CAM sẽ biết ngay lý do để gán lại nhãn chuẩn.
+Để khắc phục, cơ chế ngưỡng động hoạt động theo ba bước:
 
-### 2.4. Live Head-Retrain (~15–30s): Backbone Freezing + Experience Replay 70/30 (`F04`)
-- **Chống mất thời gian:** Giữ nguyên phần thân mạng MobileNetV3 (đóng băng `requires_grad = False`), chỉ dạy lại lớp phân loại cuối (*Head*) trong 5–10 epoch với **Focal Loss** ($\gamma = 2.0$) — chạy chỉ ~15–30 giây ngay trên laptop trước hội đồng.
-- **Chống quên kiến thức cũ (*Catastrophic Forgetting*):** Luôn trộn **70% mẫu khó mới** (Admin vừa duyệt) với **30% Core Replay Buffer** (mẫu gốc ban đầu).
-- **An toàn trước khi deploy:** Tự chấm `F1-Macro` và `Recall` tối thiểu từng lớp bạo lực (`>= 0.85`) trên **Golden Test Set** cố định (yêu cầu `>= 10` mẫu mới); chỉ **Hot-Reload** đồng bộ cả `.onnx` và `.pth` sang `v1.1` khi đạt chuẩn, và luôn có nút **Rollback**.
+1. Từ xác suất bốn lớp, tính **điểm rủi ro tổng hợp** `S_viol` trong khoảng `[0, 1]` (ưu tiên nặng hơn cho `Blood_Gore × 1,15` và `Weapon_Threat × 1,10`).
+2. Với **người gửi**, nếu `trust_score ≥ 80` thì giữ ngưỡng gốc (`θ_blur = 0,45`, `θ_block = 0,80`). Khi điểm giảm trong khoảng `[20, 80)`, hệ thống tự trừ thêm `Δ_trust = 0,25 × (80 - T_u) / 60` để siết chặt dần. Dưới `50` điểm sẽ giữ ảnh kiểm tra trước (`PREMOD_HOLD`), dưới `20` điểm tạm khóa gửi ảnh và video.
+3. Với **người nhận**, tài khoản dưới 18 tuổi (`MINOR`) luôn chỉ xem ảnh an toàn (máy chủ trả `mediaUrl = null` với mọi ảnh nghi ngờ). Người lớn (`ADULT`) có thể tự bật hoặc tắt lá chắn cá nhân.
+
+### 2.2. Phát hiện lúc AI đang phân vân (Entropy và Margin)
+
+Khi mô hình dự đoán `[Safe: 95%, Blood: 2%, Weapon: 2%, Fighting: 1%]`, kết quả rất rõ ràng.
+
+Nhưng nếu xác suất là `[Safe: 46%, Blood: 43%, Weapon: 7%, Fighting: 4%]`, mô hình đang rất lưỡng lự. Hệ thống đo điều này bằng **độ phân tán chuẩn hóa** (`H_norm ≥ 0,75`) và **khoảng cách giữa lớp Safe với lớp vi phạm cao nhất** (`M_sv = |P_Safe - max(P_vi_pham)| ≤ 0,15`).
+
+Chỉ xét cờ phân vân khi `P_Safe ≥ 0,20` để tránh gắn nhầm những ca chắc chắn vi phạm. Đồng thời luôn giữ chốt `P_Safe ≥ 0,70 → SAFE` để không làm phiền người dùng bằng việc giữ oan ảnh sạch.
+
+### 2.3. Bản đồ nhiệt Grad-CAM (giải thích quyết định của AI)
+
+Thay vì chỉ trả về một nhãn cứng nhắc, **Grad-CAM** tính ngược từ kết quả dự đoán về tầng tích chập cuối của MobileNetV3 (`features.16.0`), rồi tô màu đỏ và vàng lên đúng vùng ảnh khiến AI chú ý (như lưỡi dao, vết máu hoặc cảnh xô xát).
+
+Nhờ đó, khi mô hình đoán nhầm (chẳng hạn sốt cà chua bị nhìn nhầm thành máu), kiểm duyệt viên chỉ cần nhìn vào vùng tô màu là hiểu ngay lý do để gán lại nhãn đúng.
+
+### 2.4. Học lại nhanh trên CPU (`Live Head-Retrain`, `F04`)
+
+Thay vì huấn luyện lại toàn bộ mạng mất nhiều thời gian, hệ thống đóng băng phần thân MobileNetV3 (`requires_grad = False`) và chỉ cập nhật lớp phân loại cuối. Mỗi chu kỳ chạy ngay trên CPU máy cá nhân trong khoảng `14–30 giây` (đo thực tế cục bộ đạt `14,03 s`).
+
+Để tránh hiện tượng mô hình học mẫu mới rồi quên kiến thức cũ, mỗi đợt học lại luôn trộn **70% mẫu khó mới** (kiểm duyệt viên vừa duyệt) với **30% mẫu lõi ban đầu**.
+
+Trước khi đưa vào sử dụng, phiên bản mới bắt buộc phải vượt qua bước chấm tự động trên tập kiểm thử độc lập (`Macro-F1` và độ nhạy từng lớp vi phạm `≥ 0,85`). Chỉ khi đạt chuẩn hệ thống mới nạp nóng cả `.onnx` và `.pth`, đồng thời luôn giữ sẵn nút quay lui phiên bản cũ (`99,3 ms`).
 
 ---
 
-## 3. Sổ tay Lệnh Điều hành Nhóm cho Trưởng nhóm (Git & Hạ tầng)
+## 3. Lệnh điều hành nhóm (Git và kiểm tra trước khi merge)
 
-### 3.1. Quản lý nhánh Git & Review PR
+### 3.1. Quản lý nhánh Git và review Pull Request
+
 ```powershell
-# 1. Cập nhật CODEOWNERS trước khi push GitHub:
-#    Thay @hai-lead, @tam-vision, @nam-video trong .github/CODEOWNERS bằng GitHub username thật.
+# 1. Cập nhật GitHub username thật trong .github/CODEOWNERS trước khi push
 
-# 2. Tạo nhánh dev và 3 nhánh làm việc sau khi hoàn thành Bước 6:
+# 2. Tạo nhánh dev và 3 nhánh làm việc riêng
 git checkout -b dev
 git branch feat/hai-core-xai
 git branch feat/tam-vision
 git branch feat/nam-video
 
-# 3. Khi review PR của Tâm hoặc Nam vào dev:
-#    - Kiểm tra đúng quy chuẩn Spring Boot 4.2: `tools.jackson.databind.*`, `@MockitoBean`, `spring-boot-starter-webmvc`.
+# 3. Review PR của Tâm hoặc Nam trước khi merge vào dev
 git fetch origin
-git diff dev...origin/feat/tam-vision --stat   # Kiểm tra không chạm nhầm file dùng chung / vùng người khác
+git diff dev...origin/feat/tam-vision --stat   # Kiểm tra không chạm nhầm file dùng chung
 git checkout dev
 git merge --no-ff origin/feat/tam-vision
 ```
 
-### 3.2. Lệnh kiểm chứng trước khi chốt merge vào `dev` / `main`
+### 3.2. Kiểm tra nhanh trước khi merge vào `dev` hoặc `main`
+
 ```powershell
-# Hạ tầng Docker
+# Bật hạ tầng Docker
 .\scripts\dev.ps1 up
 .\scripts\dev.ps1 status
 
-# Backend Java 25 LTS
+# Kiểm thử Backend (Java 25 LTS)
 cd backend; mvn test
 
-# AI Service Python 3.14
+# Kiểm thử AI Service (Python)
 cd ai-service; .\.venv\Scripts\python.exe -m pytest
 
-# Frontend Node 22 LTS
+# Kiểm tra TypeScript và build Frontend (Node 22 LTS)
 cd frontend; npx tsc --noEmit; npm run build
 ```

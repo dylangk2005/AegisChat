@@ -11,6 +11,12 @@ superseded_by: null
 
 > **Phạm vi khóa cứng (Chỉ Hải sửa).** Mọi thay đổi về cổng, phiên bản runtime, phân vùng thư mục hoặc tên service phải được cập nhật tại đây trước khi triển khai.
 
+## Tóm tắt dễ hiểu
+
+Tài liệu này là bản đồ tổng thể của **AegisChat**. Nó liệt kê tám dịch vụ cấu thành hệ thống, cổng mạng riêng cho từng dịch vụ để tránh xung đột khi chạy trên máy cá nhân, và cách nhóm chia thư mục để ba thành viên làm việc không giẫm chân nhau.
+
+Về mặt hoạt động, tin nhắn văn bản luôn được gửi thẳng để đạt tốc độ tức thì. Riêng ảnh và video sẽ được chuyển sang hàng đợi nền để AI kiểm duyệt theo bốn nhóm nội dung (*An toàn, Máu me, Vũ khí đe dọa, Ẩu đả*), đồng thời tự điều chỉnh mức lọc theo độ tuổi người nhận và **Điểm Uy Tín** của người gửi.
+
 ---
 
 ## 1. Runtime Khóa cứng (Đồng bộ trên cả 3 máy)
@@ -21,7 +27,7 @@ superseded_by: null
 | **AI Microservice** | **Python 3.14** (`3.14.3+`, fallback về `3.11`/`3.12` nếu wheel `torch`/`onnxruntime` chưa hỗ trợ) | FastAPI + ONNX Runtime + PyTorch CPU-only (`ai-service/.venv/`), cổng `8090` |
 | **Frontend** | **Node.js 22 LTS** + `npm` | React + Vite + TypeScript + TailwindCSS + `shadcn/ui`, cổng `5174` |
 | **Hạ tầng Local** | **Docker Desktop** | 5 dịch vụ hạ tầng cô lập cổng |
-| **Xử lý Video** | **FFmpeg & ffprobe** (`winget install Gyan.FFmpeg`) | Validate `<= 60s` + pipeline 2 pha (`I-frame + Grid 4×4` $\rightarrow$ `Zoom-in 3–4 fps`) |
+| **Xử lý Video** | **FFmpeg & ffprobe** (`winget install Gyan.FFmpeg`) | Kiểm tra thời lượng `<= 60s` + pipeline 2 pha (`I-frame + Grid 4×4` → `Zoom-in 3–4 fps`) |
 
 ---
 
@@ -50,7 +56,7 @@ superseded_by: null
    - `ImagePlugin` (Tâm) và `VideoPlugin` (Nam) cùng dùng chung `XAI & Dynamic Decision Engine` (Hải), sẵn sàng mở rộng `TextPlugin`/`AudioPlugin` mà không sửa Java hay RabbitMQ.
    - **Cấm** gọi API AI kiểm duyệt bên thứ 3 (OpenAI, Gemini, Sightengine, AWS Rekognition...).
 3. **4 Lớp Phân loại Cố định:**
-   - `Safe` • `Blood_Gore` ($\omega = 1.15$) • `Weapon_Threat` ($\omega = 1.10$) • `Fighting_Assault` ($\omega = 1.00$).
+   - `Safe` • `Blood_Gore` (trọng số `1,15`) • `Weapon_Threat` (trọng số `1,10`) • `Fighting_Assault` (trọng số `1,00`).
 4. **RBAC 3 Role & Bảo vệ theo Độ tuổi / Điểm Uy Tín:**
    - Roles: `USER` (kèm `MEMBER` / `OWNER` trong phòng chat), `ADMIN`, `SUPER_ADMIN`.
    - **`MINOR` (< 18 tuổi theo `date_of_birth`):** Khóa cứng `personal_shield = LOCKED_STRICT`; chỉ nhận `SAFE`; ẩn tuyệt đối nội dung nghi ngờ/`BLOCKED` và Backend **bắt buộc trả `mediaUrl = null`**. Tự động nâng cấp lên `ADULT` với `personal_shield = ON` (*Safe by Default*, giữ nguyên `trust_score`) khi đủ 18 tuổi (lúc login & job `@Scheduled 00:00`).

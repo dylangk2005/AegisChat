@@ -9,11 +9,20 @@ superseded_by: null
 ---
 # L1-02: Thiết kế Cơ sở Dữ liệu Đa mô hình (Polyglot Persistence)
 
-> **Phạm vi khóa cứng (Chỉ Hải sửa).** Schema khớp 100% với `SYSTEM_DESIGN_DOCUMENT.md` v2.1 và `infra/postgres/01-schema.sql`, `infra/mongo/init-mongo.js`.
+> **Phạm vi khóa cứng (Chỉ Hải sửa).** Schema khớp 100% với `infra/postgres/01-schema.sql` và `infra/mongo/init-mongo.js`.
+
+## Tóm tắt dễ hiểu
+
+AegisChat không dồn tất cả dữ liệu vào một chỗ mà chia ra bốn kho lưu trữ tùy theo tính chất công việc. Cách chia này giúp dữ liệu nhạy cảm luôn chặt chẽ, còn tin nhắn trò chuyện vẫn nhanh và dễ mở rộng.
+
+- **PostgreSQL** lưu thông tin cần tính nhất quán cao như tài khoản, phòng chat, phiếu duyệt, Điểm Uy Tín, phiên bản mô hình AI và nhật ký quản trị.
+- **MongoDB** lưu tin nhắn trò chuyện kèm kết quả phân tích của từng ảnh hoặc video.
+- **Redis** lưu tạm kết quả quét ảnh trùng lặp, trạng thái trực tuyến và mã xác thực OTP.
+- **MinIO** đóng vai trò kho chứa tệp cho ảnh gốc, video gốc, bản đồ nhiệt Grad-CAM, khung bằng chứng và ảnh mẫu dùng để học lại.
 
 ---
 
-## 1. PostgreSQL 16 (ACID — 10 Bảng ERD)
+## 1. PostgreSQL 16 (Dữ liệu quan hệ, 10 bảng)
 
 | Bảng | Cột & Ràng buộc chính | Ghi chú nghiệp vụ |
 | :--- | :--- | :--- |

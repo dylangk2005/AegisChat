@@ -11,6 +11,12 @@ superseded_by: null
 
 > **Phạm vi khóa cứng (Chỉ Hải sửa).** Toàn bộ DTO (`common/dto/`), `schemas.py` và `frontend/src/types/` phải khớp 100% hợp đồng bên dưới.
 
+## Tóm tắt dễ hiểu
+
+Tài liệu này quy định cách các thành phần của AegisChat nói chuyện với nhau. Nhờ chốt chung một bản hợp đồng từ đầu, cả nhóm Backend, AI và Frontend có thể làm việc song song mà vẫn ghép nối trơn tru.
+
+Tài liệu gồm ba phần chính. **Phần 1** là danh sách đường dẫn REST API cho các thao tác như đăng nhập, quản lý phòng chat, gửi ảnh/video và duyệt phiếu. **Phần 2** mô tả định dạng dữ liệu đẩy qua hàng đợi RabbitMQ khi kiểm duyệt ở nền. **Phần 3** là các kênh WebSocket giúp gửi tin nhắn và cảnh báo ngay lập tức lên màn hình.
+
 ---
 
 ## 1. RESTful API Endpoints

@@ -38,9 +38,11 @@
 
 ## Giới thiệu
 
-Trong các ứng dụng nhắn tin thời gian thực, hình ảnh và video chứa nội dung bạo lực rất khó kiểm soát kịp thời nếu chỉ phụ thuộc vào báo cáo thủ công hoặc một ngưỡng lọc cố định. Ngưỡng quá chặt dễ chặn nhầm ảnh đời thường như món ăn, trò chơi hay tin tức, còn ngưỡng quá lỏng lại dễ bỏ lọt những tài khoản cố tình tái phạm nhiều lần.
+Trong các ứng dụng nhắn tin thời gian thực, ảnh và video bạo lực rất khó ngăn chặn kịp thời nếu chỉ chờ người dùng báo cáo hoặc dùng một ngưỡng lọc cứng. Ngưỡng quá chặt dễ chặn nhầm ảnh đời thường, còn ngưỡng quá lỏng lại dễ bỏ lọt tài khoản tái phạm.
 
-**AegisChat** là nền tảng nhắn tin thời gian thực tích hợp hệ thống kiểm duyệt media theo bốn nhóm nhãn (*An toàn, Máu me, Vũ khí đe dọa, Ẩu đả*). Hệ thống tách hoàn toàn tác vụ suy luận AI khỏi luồng tin nhắn văn bản thông qua hàng đợi bất đồng bộ, đồng thời kết hợp mô hình **MobileNetV3-Large** tối ưu trên CPU (ONNX Runtime), ngưỡng xử lý động theo **Điểm Uy Tín**, cơ chế chặn tệp từ máy chủ cho tài khoản vị thành niên và bản đồ nhiệt **Grad-CAM** giúp kiểm duyệt viên đối chiếu trực quan trước khi ra quyết định.
+**AegisChat** giải quyết bài toán này bằng cách tích hợp AI phân loại media thành bốn nhóm gồm *An toàn, Máu me, Vũ khí đe dọa* và *Ẩu đả*. Tin nhắn chữ luôn gửi đi tức thì, còn ảnh và video được kiểm tra ở nền để giữ cho cuộc trò chuyện luôn mượt mà.
+
+Hệ thống chạy nhẹ trên CPU nhờ mô hình **MobileNetV3-Large** kết hợp **ONNX Runtime**. Mức độ bảo vệ được điều chỉnh linh hoạt theo độ tuổi người nhận, **Điểm Uy Tín** người gửi và kèm bản đồ nhiệt **Grad-CAM** (vùng tô màu chỉ ra nơi AI đang chú ý) cho kiểm duyệt viên.
 
 ---
 
@@ -50,39 +52,53 @@ Trong các ứng dụng nhắn tin thời gian thực, hình ảnh và video ch�
 
 <img src="docs/assets/chat-3col.png" alt="Không gian trò chuyện ba cột và hiển thị kiểm duyệt theo ngữ cảnh" width="100%"/>
 
-Trong cửa sổ trò chuyện ba cột, các hình ảnh an toàn luôn hiển thị trực tiếp để giữ mạch hội thoại tự nhiên. Ngược lại, ảnh nghi ngờ máu me được chặn ngay kèm nút **Khiếu nại**, còn ảnh nghi ngờ vũ khí gửi đến tài khoản người lớn sẽ được làm mờ và cho phép chủ động nhấn **Xem ảnh**.
+Trong cửa sổ trò chuyện ba cột, các hình ảnh an toàn luôn hiển thị trực tiếp để giữ mạch hội thoại tự nhiên.
+
+Ảnh nghi ngờ máu me sẽ bị chặn kèm nút **Khiếu nại**. Với ảnh nghi ngờ vũ khí gửi cho người lớn, hệ thống chỉ làm mờ và cho phép chủ động nhấn **Xem ảnh**.
 
 ### Hậu kiểm trực quan với bản đồ nhiệt Grad-CAM
 
 <img src="docs/assets/admin-gradcam.png" alt="Cổng quản trị hậu kiểm với bản đồ nhiệt Grad-CAM" width="100%"/>
 
-Cổng quản trị cho phép kiểm duyệt viên nhận hoặc hủy nhận từng phiếu duyệt để tránh xử lý trùng lặp. Tại mỗi phiếu, hệ thống đặt ảnh gốc song song với bản đồ nhiệt Grad-CAM thật (`features.16.0`) cùng biểu đồ xác suất bốn lớp, giúp người duyệt hiểu rõ cơ sở dự đoán của mô hình trước khi đưa ra kết luận.
+Kiểm duyệt viên có thể nhận hoặc hủy nhận từng phiếu duyệt để tránh hai người xử lý trùng một nội dung.
+
+Mỗi phiếu đặt ảnh gốc cạnh bản đồ nhiệt **Grad-CAM** (vùng tô màu chỉ ra nơi AI đang tập trung chú ý) cùng tỷ lệ dự đoán của bốn nhóm nội dung, giúp việc rà soát trở nên rõ ràng và chính xác hơn.
 
 ### Quản trị mô hình AI và kho mẫu học chủ động
 
 <img src="docs/assets/admin-ai-model.png" alt="Giao diện quản trị mô hình AI và kho mẫu học chủ động" width="100%"/>
 
-Phân hệ quản trị mô hình tổng hợp các chỉ số vận hành quan trọng như `Macro-F1`, `FPR` và số lượng mẫu đang chờ học lại. Quản trị viên cấp cao cũng có thể tải lên các ảnh mẫu đã gắn nhãn thủ công (`ADMIN_UPLOAD`) để chuẩn bị dữ liệu cho những đợt cập nhật mô hình tiếp theo.
+Trang quản trị mô hình hiển thị các chỉ số chính như độ chính xác tổng thể, tỷ lệ báo nhầm và số ảnh đang chờ học lại.
+
+Quản trị viên cấp cao cũng có thể tải lên các ảnh mẫu đã gắn nhãn thủ công để chuẩn bị dữ liệu cho những đợt cập nhật mô hình tiếp theo.
 
 ---
 
 ## Tính năng nổi bật
 
-### Nhắn tin thời gian thực và xác thực tài khoản
+### Nhắn tin thời gian thực và đăng nhập thuận tiện
 
-AegisChat hỗ trợ trò chuyện cá nhân (`1-1`) và trò chuyện nhóm với đầy đủ thư mục hộp thư (`INBOX`, `REQUEST`, `ARCHIVED`, `RESTRICTED`), biệt danh, màu chủ đề, chỉ báo đang gõ, trạng thái trực tuyến và kho chia sẻ phương tiện, tệp tin, liên kết. Về mặt xác thực, người dùng có thể đăng ký bằng email kèm mã OTP 6 chữ số (lưu băm trên Redis trong 10 phút) hoặc đăng nhập nhanh bằng Google OAuth 2.0 với luồng xác nhận tuổi ba bước trung lập dành cho tài khoản mới.
+AegisChat hỗ trợ trò chuyện cá nhân và trò chuyện nhóm với các thư mục hộp thư rõ ràng, biệt danh riêng, màu chủ đề, chỉ báo đang gõ và trạng thái trực tuyến. Mỗi phòng chat còn có kho chia sẻ ảnh, video, tệp tin và liên kết để tìm lại nhanh khi cần.
 
-### Bảo vệ vị thành niên và Điểm Uy Tín động
+Người dùng có thể đăng ký bằng email kèm mã xác thực OTP 6 chữ số hoặc đăng nhập bằng tài khoản Google. Riêng tài khoản Google mới sẽ đi qua bước xác nhận ngày sinh trung lập trước khi vào ứng dụng.
 
-Hệ thống áp dụng chính sách bảo vệ riêng biệt cho hai nhóm tuổi `MINOR` và `ADULT`. Tài khoản dưới 18 tuổi luôn bị khóa ở chế độ nghiêm ngặt và máy chủ chủ động ẩn đường dẫn (`mediaUrl = null`) đối với mọi tệp chưa được xác nhận an toàn, sau đó tự động nâng lên `ADULT` khi người dùng đủ tuổi nhưng vẫn duy trì lớp lọc mặc định. Song song đó, **Điểm Uy Tín động** (`0–100`) tự động siết chặt ngưỡng kiểm duyệt khi uy tín người gửi suy giảm, chuyển sang tiền kiểm (`PREMOD_HOLD`) khi dưới `50` điểm, tạm khóa gửi media (`MEDIA_RESTRICTED`) khi dưới `20` điểm và hoàn lại 100% điểm đã trừ nếu khiếu nại báo nhầm được duyệt an toàn.
+### Bảo vệ người dùng dưới 18 tuổi và Điểm Uy Tín động
 
-### Hậu kiểm Grad-CAM và học chủ động
+Với tài khoản dưới 18 tuổi, lớp lọc an toàn luôn được bật cố định và máy chủ sẽ ẩn hoàn toàn đường dẫn của mọi ảnh hoặc video chưa sạch. Khi đủ 18 tuổi, tài khoản tự động chuyển sang nhóm người lớn nhưng vẫn duy trì lớp bảo vệ mặc định.
 
-Để giữ hàng chờ duyệt luôn gọn gàng, hệ thống ưu tiên tạo phiếu đối với các tệp thuộc diện tiền kiểm (`PREMOD_HOLD`) cùng những phiếu khiếu nại hoặc báo cáo do người dùng chủ động gửi lên. Sau khi đối chiếu qua bản đồ nhiệt Grad-CAM, quản trị viên có thể bổ sung mẫu dữ liệu đã gắn nhãn để chạy quy trình tái huấn luyện tầng phân loại (`Live Head-Retrain`) trực tiếp trên CPU. Mọi phiên bản mô hình mới đều phải vượt qua cổng kiểm định tự động trước khi thay thế phiên bản đang hoạt động, đồng thời hỗ trợ quay lui nóng thông qua cặp trọng số lưu trên MinIO.
+Song song đó, mỗi người dùng có **Điểm Uy Tín** từ `0` đến `100`. Khi điểm giảm do vi phạm, hệ thống tự động siết mức lọc, giữ ảnh lại kiểm tra trước khi gửi hoặc tạm khóa gửi media. Nếu khiếu nại báo nhầm được duyệt an toàn, toàn bộ điểm đã trừ sẽ được hoàn lại.
 
-### Kiểm duyệt video hai pha
+### Hậu kiểm trực quan bằng Grad-CAM và học chủ động
 
-Với các tệp video `MP4` hoặc `WEBM` (dung lượng tối đa `50 MB` và thời lượng tối đa `60 s`), hệ thống triển khai quy trình phân tích hai pha nhằm tiết kiệm tài nguyên tính toán. Ở pha thứ nhất, mô hình tách khung khóa (`I-frame`), loại bỏ các cảnh đứng yên bằng `Grid Motion Diff 4×4` và suy luận theo lô bằng ONNX Runtime. Ở pha thứ hai, các phân đoạn nghi ngờ được soi kỹ hơn ở tốc độ `3–4 fps`, lưu lại khung bằng chứng `.webp` kèm bản đồ nhiệt Grad-CAM và đánh dấu trực tiếp trên thanh thời gian của video.
+Để hàng chờ duyệt luôn gọn gàng, hệ thống ưu tiên chuyển những ảnh cần tiền kiểm và các khiếu nại hoặc báo cáo do người dùng gửi lên cho kiểm duyệt viên.
+
+Sau khi đối chiếu bằng bản đồ nhiệt Grad-CAM, quản trị viên có thể đưa các ảnh đã kiểm chứng vào kho học lại trên CPU. Mô hình mới phải vượt qua bước kiểm tra tự động trước khi áp dụng và luôn có thể quay lui về bản cũ chỉ trong tích tắc.
+
+### Kiểm duyệt video hai bước tiết kiệm tài nguyên
+
+Thay vì quét toàn bộ hàng nghìn khung hình gây nặng máy, hệ thống hỗ trợ video `MP4` hoặc `WEBM` (tối đa `50 MB` và `60 s`) bằng quy trình kiểm duyệt hai bước gọn nhẹ.
+
+Ở bước đầu, hệ thống lướt nhanh các khung hình chính và bỏ qua những cảnh đứng yên. Ở bước sau, chỉ những đoạn có dấu hiệu bất thường mới được kiểm tra kỹ hơn, lưu ảnh bằng chứng và đánh dấu ngay trên thanh thời gian của video.
 
 ---
 
@@ -90,18 +106,20 @@ Với các tệp video `MP4` hoặc `WEBM` (dung lượng tối đa `50 MB` và 
 
 <img src="docs/assets/architecture.png" alt="Sơ đồ kiến trúc đa dịch vụ bất đồng bộ của AegisChat" width="100%"/>
 
-Luồng tin nhắn văn bản được định tuyến trực tiếp qua backend và WebSocket để đảm bảo tốc độ phản hồi tức thì mà không đi qua tầng AI. Trong khi đó, hình ảnh và video được tải lên MinIO, khởi tạo bản ghi `PENDING` trong MongoDB rồi đẩy vào hai hàng đợi RabbitMQ riêng biệt (`moderation.image.queue` và `moderation.video.queue`), giúp các video dài không làm gián đoạn việc xử lý những hình ảnh đơn lẻ.
+Tin nhắn văn bản được gửi thẳng qua máy chủ và WebSocket để đạt tốc độ tức thì mà không đi qua tầng AI.
 
-| Thành phần | Công nghệ chính | Vai trò trong hệ thống | Cổng mặc định |
+Ngược lại, ảnh và video được lưu vào MinIO rồi đưa vào hai hàng đợi nền riêng biệt trên RabbitMQ. Nhờ tách riêng luồng ảnh và luồng video, các đoạn phim dài không làm chậm việc kiểm duyệt ảnh đơn lẻ.
+
+| Thành phần | Công nghệ chính | Vai trò chính | Cổng mặc định |
 | :--- | :--- | :--- | :--- |
-| **Giao diện web** | React 18, TypeScript, Vite, TailwindCSS, STOMP/SockJS, Google Identity | Cửa sổ chat ba cột, luồng xác nhận tuổi Google, timeline video và cổng quản trị bốn tab | `5174` |
-| **Dịch vụ Backend** | Java 25 LTS, Spring Boot 4.2.0, Spring Security, JPA, MongoDB, AMQP, WebSocket | REST API, JWT và Google Auth, ngưỡng xử lý động, lọc `mediaUrl` và đồng bộ dữ liệu | `8088` |
-| **Dịch vụ AI** | Python 3.11–3.14, FastAPI, MobileNetV3-Large, PyTorch, ONNX Runtime, OpenCV, FFmpeg | Suy luận trên CPU, Grad-CAM (`features.16.0`), kiểm duyệt video hai pha và `Live Head-Retrain` | `8090` |
-| **PostgreSQL** | PostgreSQL 16 | Lưu trữ 10 bảng nghiệp vụ ACID gồm tài khoản, phòng chat, phiếu duyệt, uy tín, phiên bản AI và nhật ký kiểm toán | `15432` |
-| **MongoDB** | MongoDB 8 | Lưu trữ tin nhắn thông lượng cao kèm siêu dữ liệu AI, phân tích video và đồng bộ lũy đẳng | `17017` |
-| **Redis** | Redis 7 | Bộ nhớ đệm xác suất thô theo `SHA-256` ảnh, trạng thái trực tuyến và mã OTP đã băm | `16379` |
-| **MinIO** | MinIO S3 | Bốn bucket lưu trữ media gốc, bản đồ nhiệt Grad-CAM, khung bằng chứng video và mẫu học lại | `19000` / `19001` |
-| **RabbitMQ** | RabbitMQ 3 | Điều phối hàng đợi kiểm duyệt và đồng bộ dữ liệu kèm hàng đợi lỗi (`moderation.dlq`, `db.sync.dlq`) | `25672` / `25673` |
+| **Giao diện web** | React 18, TypeScript, Vite, TailwindCSS | Cửa sổ chat ba cột, đăng nhập Google, thanh thời gian video và cổng quản trị | `5174` |
+| **Máy chủ ứng dụng** | Java 25 LTS, Spring Boot 4.2.0, WebSocket | Xử lý đăng nhập, phòng chat, ngưỡng lọc động, bảo vệ đường dẫn và đồng bộ dữ liệu | `8088` |
+| **Dịch vụ AI** | Python 3.11–3.14, FastAPI, ONNX Runtime, PyTorch | Phân loại ảnh trên CPU, vẽ bản đồ nhiệt Grad-CAM, lọc video hai bước và học lại | `8090` |
+| **PostgreSQL** | PostgreSQL 16 | Lưu tài khoản, phòng chat, phiếu duyệt, lịch sử uy tín, phiên bản AI và nhật ký | `15432` |
+| **MongoDB** | MongoDB 8 | Lưu tin nhắn và kết quả kiểm duyệt của từng ảnh hoặc video | `17017` |
+| **Redis** | Redis 7 | Lưu tạm kết quả quét ảnh trùng lặp, trạng thái trực tuyến và mã xác thực OTP | `16379` |
+| **MinIO** | MinIO S3 | Lưu tệp ảnh, video gốc, ảnh Grad-CAM, khung bằng chứng và mẫu học lại | `19000` / `19001` |
+| **RabbitMQ** | RabbitMQ 3 | Hàng đợi nền giúp tách riêng việc kiểm duyệt ảnh, video và đồng bộ dữ liệu | `25672` / `25673` |
 
 ---
 
@@ -109,19 +127,21 @@ Luồng tin nhắn văn bản được định tuyến trực tiếp qua backend
 
 ### Trọng số mô hình và bộ dữ liệu
 
-Để giữ kho mã nguồn gọn nhẹ, trọng số mô hình và bộ dữ liệu không được lưu trữ trên Git. Người dùng có thể tải trực tiếp tại **[AegisChat: Dataset & Models (Google Drive)](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8)**:
+Trọng số mô hình và bộ dữ liệu có dung lượng lớn nên được lưu trên Google Drive thay vì đẩy lên Git. Bạn có thể tải trực tiếp tại **[AegisChat: Dataset & Models (Google Drive)](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8)**.
 
-| Tệp trên Google Drive | Dung lượng | Vị trí đặt tại máy cục bộ | Mục đích sử dụng |
+| Tệp trên Google Drive | Dung lượng | Vị trí đặt tại máy | Công dụng |
 | :--- | :---: | :--- | :--- |
-| `models/model_v1.0.onnx` | `16,82 MB` | `ai-service/models/model_v1.0.onnx` | Trọng số suy luận trên CPU (đóng gói trong một tệp duy nhất) |
-| `models/model_v1.0.pth` | `17,07 MB` | `ai-service/models/model_v1.0.pth` | Checkpoint PyTorch phục vụ Grad-CAM và `Live Head-Retrain` |
-| `aegis_dataset.zip` | `492,46 MB` | *(giải nén ngoài thư mục dự án khi huấn luyện)* | Bộ dữ liệu sạch gồm bốn lớp (`4.710` ảnh) |
+| `models/model_v1.0.onnx` | `16,82 MB` | `ai-service/models/model_v1.0.onnx` | Mô hình tối ưu để phân loại ảnh nhanh trên CPU |
+| `models/model_v1.0.pth` | `17,07 MB` | `ai-service/models/model_v1.0.pth` | Bản trọng số dùng cho Grad-CAM và học lại |
+| `aegis_dataset.zip` | `492,46 MB` | *(giải nén ngoài thư mục dự án khi huấn luyện)* | Bộ dữ liệu sạch gồm bốn nhóm (`4.710` ảnh) |
 
 ### Bộ dữ liệu huấn luyện (4.710 ảnh)
 
-Bộ dữ liệu được tổng hợp từ RLVS, Roboflow `blood_violence`, các tập ảnh vết thương và vũ khí trên Kaggle cùng nhóm ảnh đời thường dễ gây nhầm lẫn như 250 ảnh thực phẩm màu đỏ, 140 dụng cụ nhà bếp, 100 meme sạch, ảnh chụp màn hình và 35 ảnh súng game 3D. Sau khi loại bỏ tệp hỏng, ảnh sinh bởi AI, viền đen trắng dày và 432 cặp trùng lặp gần (`dHash ≤ 6`), toàn bộ ảnh được phân chia theo nhóm nguồn (`source_group`) nhằm ngăn chặn rò rỉ dữ liệu giữa các tập, đạt **`0` tệp lỗi** và **`0` ảnh trùng `SHA-256`**.
+Bộ dữ liệu được tổng hợp từ các tập dữ liệu mở như RLVS, Roboflow và Kaggle, kết hợp thêm ảnh đời thường dễ gây nhầm lẫn như món ăn màu đỏ, dụng cụ nhà bếp, meme sạch, ảnh chụp màn hình và súng trong trò chơi.
 
-| Nhóm nhãn | `train` (70%) | `val` (15%) | `golden_test` (15%) | Tổng cộng |
+Trước khi huấn luyện, nhóm đã lọc bỏ ảnh hỏng, ảnh do AI tạo, ảnh trùng lặp và chia tách theo từng nguồn video để đảm bảo tập kiểm thử hoàn toàn mới lạ với mô hình.
+
+| Nhóm nhãn | Huấn luyện (70%) | Xác thực (15%) | Kiểm thử độc lập (15%) | Tổng cộng |
 | :--- | :---: | :---: | :---: | :---: |
 | `Safe` | 840 | 180 | 180 | **1.200** |
 | `Blood_Gore` | 812 | 174 | 174 | **1.160** |
@@ -133,9 +153,9 @@ Bộ dữ liệu được tổng hợp từ RLVS, Roboflow `blood_violence`, cá
 
 <img src="docs/assets/golden-test-cm.png" alt="Ma trận nhầm lẫn trên 705 ảnh kiểm thử độc lập" width="100%"/>
 
-Mô hình `v1.0.0` được huấn luyện trên Google Colab Pro (`NVIDIA L4 24 GB`) theo phương pháp học chuyển giao hai giai đoạn với hàm mất mát `Focal Loss` và `seed = 42`. Điểm kiểm tra tốt nhất đạt tại **Epoch 09** với `val_F1 = 0,9517` trước khi dừng sớm ở Epoch 14.
+Mô hình `v1.0.0` được huấn luyện trên Google Colab Pro bằng GPU `NVIDIA L4 24 GB`, sau đó đánh giá lại trên `705` ảnh hoàn toàn chưa từng xuất hiện khi học.
 
-| Lớp nhãn / Chỉ số | Precision | Recall | F1-Score | Số mẫu |
+| Nhóm nhãn / Chỉ số | Precision | Recall | F1-Score | Số ảnh |
 | :--- | :---: | :---: | :---: | :---: |
 | `Safe` | `0,9148` | `0,8944` | `0,9045` | 180 |
 | `Blood_Gore` | `0,9598` | `0,9598` | `0,9598` | 174 |
@@ -144,35 +164,37 @@ Mô hình `v1.0.0` được huấn luyện trên Google Colab Pro (`NVIDIA L4 24
 | **Accuracy** | - | - | **`0,9404` (663/705)** | **705** |
 | **Macro Average** | `0,9403` | `0,9408` | **`0,9405`** | **705** |
 
-### Hiệu năng suy luận trên CPU
+### Tốc độ xử lý trên CPU
 
 <img src="docs/assets/cpu-latency.png" alt="Biểu đồ so sánh độ trễ suy luận trên CPU giữa PyTorch gốc và ONNX Runtime" width="100%"/>
 
-Việc chuyển đổi mô hình sang ONNX Runtime giúp rút ngắn đáng kể thời gian suy luận trên cùng CPU máy tính cá nhân. Với ảnh đơn, tốc độ đạt **`4,80 ms`** (nhanh hơn **5,93×** so với `28,46 ms` của PyTorch gốc), phân vị `p95` ở mức `6,05 ms` và độ trễ trọn vòng dịch vụ là `13,44 ms`.
+Khi chuyển sang định dạng **ONNX Runtime**, thời gian phân loại một ảnh đơn trên CPU giảm từ `28,46 ms` xuống còn **`4,80 ms`**, tức nhanh hơn **5,93 lần** so với bản PyTorch gốc.
 
-| Hạng mục đo kiểm | Kết quả | Chi tiết |
+Tính cả khâu tiền xử lý và phản hồi qua dịch vụ AI, mỗi ảnh hoàn tất trọn vòng chỉ trong **`13,44 ms`**, rất phù hợp để vận hành ngay trên máy tính cá nhân không cần card đồ họa.
+
+| Hạng mục đo kiểm | Kết quả chính | Ý nghĩa thực tế |
 | :--- | :--- | :--- |
-| **PyTorch sang ONNX (`batch = 1`)** | `28,46 ms` giảm còn **`4,80 ms`** (`5,93×`) | Sai lệch xác suất tối đa `6,26e-7` |
-| **PyTorch sang ONNX (`batch = 8`)** | `127,11 ms` giảm còn **`71,62 ms`** (`1,77×`) | Trung bình **`8,95 ms`/khung**, sai lệch `3,49e-6` |
-| **Ngưỡng động (vũ khí `S_viol = 0,6554`)** | `BLURRED` (uy tín 100/60) chuyển sang **`BLOCKED`** (uy tín 35) | Ảnh dưa hấu (`0,0019`) luôn giữ trạng thái `SAFE` ở mọi mức uy tín |
-| **Video hai pha (4 chuỗi từ `golden_test`)** | Cảnh tĩnh 30s giảm **`30 → 1`** (`96,7%`), vũ khí 20s giảm **`20 → 4`** (`80,0%`) | Cảnh hai đoạn ẩu đả bắt đủ cả hai (`56,7%`), cảnh động giữ `25/25` |
-| **`Live Head-Retrain` (CPU)** | **`14,03 s`** cho mỗi chu kỳ | Tự động qua cổng kiểm định trước khi áp dụng, quay lui nóng trong **`99,3 ms`** |
+| **Phân loại ảnh đơn (`batch = 1`)** | `28,46 ms` giảm còn **`4,80 ms`** (`5,93×`) | Trọn vòng dịch vụ chỉ `13,44 ms` trên CPU |
+| **Phân loại lô video (`batch = 8`)** | `127,11 ms` giảm còn **`71,62 ms`** (`1,77×`) | Trung bình **`8,95 ms`** cho mỗi khung hình |
+| **Ngưỡng động theo Điểm Uy Tín** | Làm mờ ở uy tín cao, chặn cứng ở uy tín thấp | Ảnh dưa hấu luôn được giữ là an toàn ở mọi mức |
+| **Video hai bước (4 chuỗi kiểm thử)** | Cảnh tĩnh giảm **`30 → 1`** (`96,7%`), vũ khí ngắn giảm **`20 → 4`** (`80,0%`) | Bắt đủ hai đoạn ẩu đả (`56,7%`) và giữ nguyên cảnh động (`25/25`) |
+| **Học lại mô hình trên CPU** | **`14,03 s`** mỗi chu kỳ | Tự kiểm định trước khi thay thế, quay lui nóng trong **`99,3 ms`** |
 
 ### Khả năng phân biệt với ảnh thực phẩm màu đỏ
 
 <img src="docs/assets/red-bias-test.jpg" alt="Kết quả phân loại trên ba ảnh thực phẩm màu đỏ và dao cắt bánh" width="100%"/>
 
-Để kiểm tra xem mô hình có bị phụ thuộc máy móc vào sắc đỏ hay hình dáng vật dụng thường ngày hay không, hệ thống được thử nghiệm với các ảnh dưa hấu, mì Ý sốt cà chua và bánh kem có dao cắt. Cả ba trường hợp đều được phân loại chính xác là **`Safe`** với độ tin cậy vượt **`99,7%`**.
+Nhóm đã thử nghiệm trực tiếp với ảnh dưa hấu, mì Ý sốt cà chua và bánh kem có dao cắt để kiểm tra tình huống dễ gây nhầm. Cả ba trường hợp đều được nhận diện đúng là **`Safe`** với độ tin cậy vượt **`99,7%`**.
 
 ---
 
 ## Cài đặt và Khởi chạy
 
-Nếu bạn đang sử dụng **bản `.zip` nộp bài** hoặc cài đặt lần đầu, vui lòng tham khảo hướng dẫn chi tiết từng bước tại **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
+Nếu bạn mở dự án từ **bản `.zip` nộp bài** hoặc mới chạy lần đầu, hãy xem hướng dẫn chi tiết từng bước trong **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
 
-**Yêu cầu môi trường:** Docker Desktop đang ở trạng thái chạy, Java 25 LTS kèm Maven 3.9+, Python 3.11–3.14 và Node.js 22 LTS. Ngoài ra, có thể cài thêm FFmpeg và `ffprobe` nếu cần chạy chức năng kiểm duyệt video `MP4` hoặc `WEBM`.
+**Cần cài sẵn:** Docker Desktop (đang bật), Java 25 LTS kèm Maven 3.9+, Python 3.11–3.14 và Node.js 22 LTS. Bạn có thể cài thêm FFmpeg nếu muốn thử chức năng kiểm duyệt video `MP4` hoặc `WEBM`.
 
-### 1. Khởi động hạ tầng Docker và tạo tệp `.env`
+### 1. Bật các dịch vụ nền bằng Docker
 
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
@@ -183,21 +205,21 @@ git checkout dev   # Nhánh tích hợp mới nhất
 .\scripts\dev.ps1 status
 ```
 
-Lệnh trên sẽ tự động sao chép `.env.example` sang `.env`, khởi chạy năm dịch vụ nền, khởi tạo bốn bucket MinIO kèm dữ liệu mẫu, khai báo hàng đợi RabbitMQ và nạp sẵn 8 tài khoản demo vào PostgreSQL.
+Lệnh này tự tạo tệp `.env` từ mẫu, bật năm dịch vụ nền, tạo sẵn các thư mục lưu trữ trên MinIO, khai báo hàng đợi RabbitMQ và nạp 8 tài khoản dùng thử.
 
-### 2. Kích hoạt suy luận AI thật (tùy chọn)
+### 2. Bật chế độ AI thật (tùy chọn)
 
-Tải hai tệp `model_v1.0.onnx` và `model_v1.0.pth` từ [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8), đặt vào thư mục `ai-service/models/` rồi cập nhật cấu hình sau trong tệp `.env`:
+Tải `model_v1.0.onnx` và `model_v1.0.pth` từ [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8) bỏ vào thư mục `ai-service/models/`, sau đó đổi một dòng trong `.env`:
 
 ```env
 AI_INFERENCE_MODE=onnx
 ```
 
-Nếu chỉ muốn kiểm thử giao diện và luồng nhắn tin mà chưa cần tải trọng số mô hình, bạn có thể giữ nguyên giá trị mặc định `AI_INFERENCE_MODE=mock`.
+Nếu bạn chỉ muốn xem giao diện và luồng nhắn tin mà chưa tải tệp mô hình, hãy giữ nguyên giá trị mặc định `AI_INFERENCE_MODE=mock`.
 
-### 3. Khởi chạy ba dịch vụ ứng dụng
+### 3. Chạy ba dịch vụ ứng dụng
 
-Mở ba cửa sổ PowerShell riêng biệt và thực thi lần lượt các lệnh sau:
+Mở ba cửa sổ PowerShell riêng biệt và chạy lần lượt từng nhóm lệnh dưới đây:
 
 ```powershell
 # Cửa sổ 1: Backend (http://localhost:8088)
@@ -216,41 +238,41 @@ npm install
 npm run dev
 ```
 
-Sau khi các dịch vụ khởi động hoàn tất, bạn truy cập ứng dụng tại **http://localhost:5174** và kiểm tra trạng thái dịch vụ AI tại **http://localhost:8090/health** (trường `"mode": "onnx"` và `"modelVersion": "v1.0.0"`). Khi kết thúc phiên làm việc, dùng `.\scripts\dev.ps1 down` để dừng Docker nhưng vẫn giữ nguyên dữ liệu, hoặc dùng `.\scripts\dev.ps1 reset` để khôi phục dữ liệu mẫu ban đầu.
+Mở **http://localhost:5174** để bắt đầu trải nghiệm, và kiểm tra nhanh dịch vụ AI tại **http://localhost:8090/health**. Khi nghỉ, dùng `.\scripts\dev.ps1 down` để tắt Docker nhưng giữ lại dữ liệu, hoặc `.\scripts\dev.ps1 reset` để nạp lại dữ liệu mẫu từ đầu.
 
 ### Tài khoản demo
 
-Toàn bộ 8 tài khoản được nạp sẵn từ `infra/postgres/02-seed.sql` đều sử dụng chung mật khẩu **`Aegis@2026`**:
+Cả 8 tài khoản dùng thử đều sử dụng chung mật khẩu **`Aegis@2026`**:
 
-| Tài khoản | Vai trò | Nhóm tuổi | Lá chắn | Uy tín / Trạng thái | Kịch bản sử dụng gợi ý |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Cấu hình ngưỡng, `ADMIN_UPLOAD`, Retrain/Rollback và xem nhật ký kiểm toán |
-| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Nhận phiếu duyệt, đối chiếu Grad-CAM và quản lý người dùng |
-| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` | Trò chuyện thông thường, bật/tắt lá chắn và gửi khiếu nại |
-| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` | Trò chuyện nhóm và kiểm tra góc nhìn người nhận |
-| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` | Trò chuyện nhóm và kiểm thử tải lên video |
-| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` | Kiểm chứng cơ chế ẩn `mediaUrl = null` đối với người dùng dưới 18 tuổi |
-| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` | Tài khoản thành viên phổ thông |
-| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` | Kiểm thử cơ chế tiền kiểm (`PREMOD_HOLD`) khi uy tín thấp |
+| Tài khoản | Vai trò | Nhóm tuổi | Uy tín | Kịch bản gợi ý |
+| :--- | :--- | :---: | :---: | :--- |
+| `superadmin` | Quản trị cấp cao | Người lớn | `100` | Chỉnh ngưỡng lọc, nạp mẫu học lại, quay lui mô hình và xem nhật ký |
+| `admin` | Kiểm duyệt viên | Người lớn | `100` | Nhận phiếu duyệt, xem bản đồ nhiệt Grad-CAM và quản lý tài khoản |
+| `hai` | Thành viên | Người lớn | `96` | Nhắn tin thường ngày, bật/tắt lá chắn và gửi khiếu nại |
+| `tam` | Thành viên | Người lớn | `98` | Trò chuyện nhóm và kiểm tra góc nhìn người nhận |
+| `nam` | Thành viên | Người lớn | `94` | Trò chuyện nhóm và thử tải lên video |
+| `kid_demo` | Thành viên | Dưới 18 tuổi | `100` | Kiểm tra cơ chế khóa cứng bảo vệ và ẩn ảnh chưa an toàn |
+| `linh_ngo` | Thành viên | Người lớn | `90` | Tài khoản người dùng thông thường |
+| `spam_demo` | Thành viên | Người lớn | `42` | Kiểm tra luồng giữ ảnh lại kiểm duyệt trước khi hiển thị |
 
 <details>
-<summary><b>Danh sách biến môi trường chính (<code>.env.example</code>)</b></summary>
+<summary><b>Xem danh sách biến môi trường (<code>.env.example</code>)</b></summary>
 <br/>
 
-Không đưa tệp `.env` chứa thông tin thật lên kho mã nguồn Git.
+Không đưa tệp `.env` chứa thông tin thật lên Git.
 
 | Biến | Giá trị mặc định | Bắt buộc | Mô tả |
 | :--- | :--- | :---: | :--- |
-| `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Có | Cổng kết nối riêng biệt cho ba cơ sở dữ liệu |
-| `MINIO_PORT` / `MINIO_CONSOLE_PORT` | `19000` / `19001` | Có | Cổng API và giao diện quản trị MinIO |
-| `RABBITMQ_PORT` / `RABBITMQ_MGMT_PORT` | `25672` / `25673` | Có | Cổng AMQP và giao diện quản trị RabbitMQ |
-| `BACKEND_PORT` / `AI_SERVICE_PORT` / `FRONTEND_PORT` | `8088` / `8090` / `5174` | Có | Cổng chạy ba tiến trình ứng dụng |
-| `JWT_SECRET` | *(giá trị dev)* | Có | Khóa ký JWT (tối thiểu `64` ký tự khi triển khai thực tế) |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Có | Bổ sung tên miền tunnel (ví dụ `https://*.trycloudflare.com`) khi trình diễn từ xa |
-| `AI_INFERENCE_MODE` | `mock` | Có | Chuyển sang `onnx` sau khi đặt `model_v1.0.{onnx,pth}` vào `ai-service/models/` |
-| `AI_INTERNAL_API_KEY` | *(giá trị dev)* | Có | Khóa xác thực nội bộ cho các endpoint `/internal/v1/*` |
-| `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(trống)* | Tùy chọn | Mật khẩu ứng dụng Gmail 16 ký tự phục vụ gửi email OTP thật |
-| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(trống)* | Tùy chọn | Dùng chung một OAuth 2.0 Web Client ID và khai báo origin trên Google Cloud Console |
+| `POSTGRES_PORT` / `MONGO_PORT` / `REDIS_PORT` | `15432` / `17017` / `16379` | Có | Cổng riêng cho ba cơ sở dữ liệu |
+| `MINIO_PORT` / `MINIO_CONSOLE_PORT` | `19000` / `19001` | Có | Cổng API và giao diện quản lý MinIO |
+| `RABBITMQ_PORT` / `RABBITMQ_MGMT_PORT` | `25672` / `25673` | Có | Cổng kết nối và giao diện quản lý RabbitMQ |
+| `BACKEND_PORT` / `AI_SERVICE_PORT` / `FRONTEND_PORT` | `8088` / `8090` / `5174` | Có | Cổng chạy ba dịch vụ ứng dụng |
+| `JWT_SECRET` | *(giá trị dev)* | Có | Khóa ký mã đăng nhập (tối thiểu `64` ký tự khi chạy thật) |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Có | Thêm tên miền tunnel khi cần trình diễn từ xa |
+| `AI_INFERENCE_MODE` | `mock` | Có | Đổi thành `onnx` sau khi chép hai tệp trọng số vào `ai-service/models/` |
+| `AI_INTERNAL_API_KEY` | *(giá trị dev)* | Có | Khóa xác thực nội bộ giữa Backend và AI Service |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(trống)* | Tùy chọn | Mật khẩu ứng dụng Gmail 16 ký tự để gửi OTP email thật |
+| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(trống)* | Tùy chọn | OAuth 2.0 Web Client ID cho nút đăng nhập Google |
 
 </details>
 
@@ -262,17 +284,17 @@ Không đưa tệp `.env` chứa thông tin thật lên kho mã nguồn Git.
 
 ```text
 aegischat/
-├── backend/                  # Spring Boot 4.2 (Auth, Chat, STOMP, Trust, XAI, Polyglot Sync)
-├── ai-service/               # FastAPI (ONNX/PyTorch, Grad-CAM, Video 2 pha, Live Retrain)
-│   └── models/               # Đặt model_v1.0.onnx và model_v1.0.pth (bỏ qua trên Git)
-├── frontend/                 # React, Vite, TypeScript và TailwindCSS
-├── infra/                    # Script khởi tạo PostgreSQL, MongoDB, RabbitMQ, MinIO
-├── scripts/dev.ps1           # Script quản lý Docker trên Windows (up/down/status/reset)
-├── dataset/                  # manifest.csv và script làm sạch/kiểm định dữ liệu
-├── docs/                     # Đặc tả L1–L3, Design System, sổ tay nhóm và ảnh README
-├── docker-compose.yml        # Năm dịch vụ nền cùng minio-init
-├── .env.example              # Mẫu biến môi trường (sao chép sang .env)
-├── HUONG_DAN_SU_DUNG.md      # Hướng dẫn chạy thử và kịch bản chấm bài từ bản .zip
+├── backend/                  # Dịch vụ Backend (Spring Boot 4.2)
+├── ai-service/               # Dịch vụ AI (FastAPI, ONNX Runtime, Grad-CAM, Video)
+│   └── models/               # Nơi đặt model_v1.0.onnx và model_v1.0.pth
+├── frontend/                 # Giao diện web (React, Vite, TypeScript)
+├── infra/                    # Tập lệnh khởi tạo cơ sở dữ liệu và hàng đợi
+├── scripts/dev.ps1           # Công cụ bật/tắt hạ tầng Docker trên Windows
+├── dataset/                  # Tệp thống kê và công cụ chuẩn bị dữ liệu
+├── docs/                     # Tài liệu hệ thống, bảng thuật ngữ và ảnh minh họa
+├── docker-compose.yml        # Cấu hình năm dịch vụ nền trong Docker
+├── .env.example              # Tệp mẫu cấu hình môi trường
+├── HUONG_DAN_SU_DUNG.md      # Hướng dẫn chạy thử từ bản đóng gói .zip
 ├── README.md                 # Tài liệu tiếng Việt (mặc định)
 ├── README.en.md              # Tài liệu tiếng Anh
 └── LICENSE                   # Giấy phép MIT
@@ -281,37 +303,37 @@ aegischat/
 ### Kiểm thử và đóng gói
 
 ```powershell
-# Backend: 80/80 ca kiểm thử JUnit 5 + Mockito vượt qua
+# Backend: 80/80 ca kiểm thử JUnit 5 vượt qua
 cd backend; mvn test
 
 # AI Service: 26/26 ca kiểm thử Pytest vượt qua
 cd ai-service; .\.venv\Scripts\python.exe -m pytest
 
-# Frontend: kiểm tra kiểu TypeScript và build (2.130 modules, 0 lỗi)
+# Frontend: kiểm tra kiểu dữ liệu và đóng gói (2.130 modules, 0 lỗi)
 cd frontend; npx tsc --noEmit; npm run build
 ```
 
 ### Bảo mật và quyền riêng tư
 
-- **Xử lý AI hoàn toàn nội bộ:** Toàn bộ hình ảnh và video được phân tích ngay trên hạ tầng cục bộ, không gửi sang bất kỳ dịch vụ kiểm duyệt bên thứ ba nào.
-- **Bảo vệ tài khoản vị thành niên:** Tài khoản `MINOR` không thể tắt lá chắn bảo vệ (`403`), không thể tự sửa ngày sinh và không bao giờ nhận đường dẫn tới các tệp chưa được xác nhận `SAFE`. Người dùng đăng nhập Google lần đầu luôn đi qua bước xác nhận tuổi trung lập.
-- **Kiểm soát tệp tải lên và chống SSRF:** Chức năng nhập ảnh đại diện từ Google chỉ chấp nhận tên miền `https://*.googleusercontent.com`, giới hạn dung lượng tối đa `5 MB`, kiểm tra magic bytes và bắt buộc vượt qua bước quét an toàn của AI.
-- **An toàn trong quá trình học chủ động:** Chỉ `ADMIN` và `SUPER_ADMIN` mới có quyền duyệt hoặc tải lên mẫu huấn luyện. Mỗi mô hình cập nhật đều phải vượt qua cổng kiểm định tự động trước khi triển khai, có lưu vết nhật ký kiểm toán và hỗ trợ quay lui nhanh.
+- **Xử lý AI hoàn toàn nội bộ:** Ảnh và video chỉ được phân tích ngay trên máy chủ của hệ thống, không gửi ra dịch vụ kiểm duyệt bên thứ ba.
+- **Bảo vệ người dưới 18 tuổi:** Tài khoản vị thành niên không thể tắt lá chắn an toàn, không sửa được ngày sinh và không nhận đường dẫn tới tệp chưa được xác nhận sạch.
+- **Kiểm tra ảnh đại diện an toàn:** Khi lấy ảnh đại diện từ Google, hệ thống chỉ chấp nhận máy chủ chính thức của Google, kiểm tra định dạng tệp thật (`≤ 5 MB`) và quét an toàn trước khi lưu.
+- **An toàn khi cập nhật mô hình:** Chỉ quản trị viên mới có quyền nạp hoặc duyệt ảnh mẫu, và mọi mô hình mới đều phải qua kiểm định tự động trước khi áp dụng.
 
 <details>
 <summary><b>Tổng quan API, hàng đợi RabbitMQ và kênh WebSocket</b></summary>
 <br/>
 
-Tài liệu hợp đồng kỹ thuật chi tiết được lưu tại [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
+Chi tiết hợp đồng giao tiếp xem tại [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
 
-- **Auth:** `/api/v1/auth/register`, `login`, `refresh`, `verify-email`, `forgot-password`, `reset-password`, `google/config`, `google`
-- **Friends và Rooms:** `/api/v1/users/search`, `/api/v1/friends/**`, `/api/v1/rooms`, `/rooms/search`, `/rooms/{id}/reopen`, `/rooms/{id}/messages`, `/rooms/{id}/shared`
-- **Media và Appeals:** `POST /api/v1/messages/media` (`202 Accepted`), `GET .../stream`, `POST /api/v1/messages/{msgId}/appeal`
-- **Profile và Shield:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield` (`403` với `MINOR`), `.../trust-history`
-- **Admin và Super Admin:** `/api/v1/admin/tickets/**` (`claim`, `unclaim`, `resolve`), `/api/v1/admin/users/**`, `/api/v1/super-admin/ai/{config,models,samples,retrain,rollback}`, `/audit-logs`
-- **Internal AI (`X-Internal-Api-Key`):** `GET /health`, `POST /internal/v1/moderate/image`, `/internal/v1/retrain`, `/internal/v1/reload`
-- **Hàng đợi RabbitMQ:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue`, cùng hai hàng đợi lỗi `moderation.dlq` và `db.sync.dlq`
-- **Kênh STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events` (lọc URL riêng theo từng người nhận), `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`
+- **Xác thực:** `/api/v1/auth/register`, `login`, `refresh`, `verify-email`, `forgot-password`, `reset-password`, `google/config`, `google`
+- **Bạn bè và phòng chat:** `/api/v1/users/search`, `/api/v1/friends/**`, `/api/v1/rooms`, `/rooms/search`, `/rooms/{id}/reopen`, `/rooms/{id}/messages`, `/rooms/{id}/shared`
+- **Media và khiếu nại:** `POST /api/v1/messages/media`, `GET .../stream`, `POST /api/v1/messages/{msgId}/appeal`
+- **Hồ sơ và lá chắn:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield`, `.../trust-history`
+- **Quản trị:** `/api/v1/admin/tickets/**`, `/api/v1/admin/users/**`, `/api/v1/super-admin/ai/{config,models,samples,retrain,rollback}`, `/audit-logs`
+- **Nội bộ AI:** `GET /health`, `POST /internal/v1/moderate/image`, `/internal/v1/retrain`, `/internal/v1/reload`
+- **Hàng đợi RabbitMQ:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue`, `moderation.dlq`, `db.sync.dlq`
+- **Kênh STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events`, `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`
 
 </details>
 
@@ -319,11 +341,11 @@ Tài liệu hợp đồng kỹ thuật chi tiết được lưu tại [`docs/spe
 
 ## Lộ trình phát triển
 
-- [ ] Mở rộng kho mẫu ảnh đời thường khó thông qua học chủ động để tiếp tục nâng độ chính xác lớp `Safe` (mục tiêu `FPR < 5%`).
-- [ ] Mở rộng thử nghiệm quy trình kiểm duyệt video hai pha trên nhiều đoạn phim `.mp4` thực tế qua FFmpeg.
-- [ ] Tích hợp thêm `TextPlugin` (nhận diện ngôn từ thù ghét tiếng Việt) và `AudioPlugin` (phát hiện âm thanh bạo lực).
-- [ ] Lượng tử hóa `INT8` trên ONNX Runtime (mục tiêu `< 5 MB`) nhằm tăng tốc xử lý lô video `batch = 8`.
-- [ ] Bổ sung triển khai HTTPS, quy trình CI/CD và giám sát trôi dữ liệu (Concept Drift) bằng Prometheus và Grafana.
+- [ ] Bổ sung thêm ảnh đời thường khó thông qua học chủ động để giảm tỷ lệ báo nhầm xuống dưới `5%`.
+- [ ] Mở rộng kiểm thử quy trình lọc video hai bước trên nhiều đoạn phim `.mp4` quay thực tế.
+- [ ] Phát triển thêm mô-đun phát hiện ngôn từ thù ghét tiếng Việt và âm thanh bạo lực.
+- [ ] Nén mô hình sang dạng `INT8` (mục tiêu dưới `5 MB`) để tăng tốc xử lý video theo lô.
+- [ ] Bổ sung triển khai HTTPS, quy trình tự động hóa CI/CD và bảng theo dõi độ ổn định mô hình.
 
 ---
 
@@ -333,23 +355,12 @@ Tài liệu hợp đồng kỹ thuật chi tiết được lưu tại [`docs/spe
 
 | MSSV | Họ và tên | Phụ trách chính |
 | :--- | :--- | :--- |
-| `N23DCCN153` | **Phạm Đình Hải** | Trưởng nhóm · Backend Core, Google Auth, XAI, Live Retrain, Admin Portal và mô hình ảnh `v1.0.0` |
-| `N23DCCN189` | **Nguyễn Lê Hoài Tâm** | Phân hệ Vision AI và luồng xử lý ảnh |
-| `N23DCCN175` | **Đặng Nguyễn Hoàng Nam** | Phân hệ Video AI và timeline cảnh báo |
+| `N23DCCN153` | **Phạm Đình Hải** | Trưởng nhóm · Backend lõi, Đăng nhập Google, Grad-CAM, Học lại mô hình, Cổng quản trị và mô hình ảnh `v1.0.0` |
+| `N23DCCN189` | **Nguyễn Lê Hoài Tâm** | Phân hệ AI hình ảnh và luồng kiểm duyệt ảnh |
+| `N23DCCN175` | **Đặng Nguyễn Hoàng Nam** | Phân hệ AI video và thanh thời gian cảnh báo |
 
-Bộ dữ liệu huấn luyện được tổng hợp từ các nguồn mở phục vụ học thuật gồm RLVS, Roboflow `blood_violence`, các tập ảnh vết thương, vũ khí, thực phẩm và dụng cụ nhà bếp trên Kaggle cùng các mẫu ảnh đời thường sạch.
+Bộ dữ liệu huấn luyện được tổng hợp từ các nguồn mở phục vụ học thuật gồm RLVS, Roboflow, các bộ ảnh công khai trên Kaggle và ảnh đời thường sạch.
 
-<details>
-<summary><b>Tài liệu đặc tả nội bộ (Specs và Workspace)</b></summary>
-<br/>
+Để tìm hiểu sâu hơn về cách sử dụng hoặc cấu trúc bên trong, bạn có thể xem **[Hướng dẫn cài đặt và sử dụng](./HUONG_DAN_SU_DUNG.md)** và **[Cổng tài liệu hệ thống (`docs/README.md`)](./docs/README.md)**.
 
-- [Quy tắc kho mã nguồn và phân vùng sở hữu (`AGENTS.md`)](AGENTS.md)
-- [Chỉ mục đặc tả L1 / L2 / L3 (`docs/specs/README.md`)](docs/specs/README.md)
-- [Thiết kế cơ sở dữ liệu đa mô hình (`L1-02`)](docs/specs/L1-system/02-database-polyglot.md)
-- [Hợp đồng REST API, RabbitMQ và STOMP (`L1-03`)](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md)
-- [Design System (`docs/design-system/DESIGN_SYSTEM.md`)](docs/design-system/DESIGN_SYSTEM.md)
-- Sổ tay thành viên: [Hải](docs/team/HAI_WORKSPACE.md) · [Tâm](docs/team/TAM_WORKSPACE.md) · [Nam](docs/team/NAM_WORKSPACE.md)
-
-</details>
-
-Dự án được phát hành theo **[Giấy phép MIT](./LICENSE)**. Các tập dữ liệu gốc giữ nguyên giấy phép từ nhà cung cấp và chỉ được sử dụng cho mục đích học tập, nghiên cứu.
+Dự án được phát hành theo **[Giấy phép MIT](./LICENSE)**. Các tập dữ liệu gốc giữ nguyên giấy phép từ nhà cung cấp và chỉ dùng cho mục đích học tập, nghiên cứu.
