@@ -1,6 +1,8 @@
 # Hệ thống Đặc tả 3 Cấp & Quản lý Vòng đời Spec (`docs/specs/`)
 
-> Mọi tính năng mới của **AegisChat v2.1** đều bắt buộc đi qua quy trình Spec-Driven Development (`L1 -> L2 -> L3`) và quản lý trạng thái vòng đời rõ ràng bằng **YAML Frontmatter**.
+Để tránh hiểu sai yêu cầu và hạn chế sửa chồng chéo mã nguồn, nhóm quản lý mọi thay đổi của **AegisChat** qua ba cấp tài liệu từ tổng quan đến chi tiết (`L1 → L2 → L3`).
+
+Mỗi tệp đặc tả đều có phần thông tin đầu trang (YAML Frontmatter) ghi rõ ai phụ trách và tài liệu đã được duyệt hay chưa.
 
 ---
 
