@@ -2,7 +2,7 @@
 
 # AegisChat
 
-**Real-time messaging platform with CPU-optimized, explainable AI moderation for violent images and videos**
+**Real-time messaging with built-in AI moderation for violent images and videos — runs fast on CPU and highlights suspicious regions with Grad-CAM.**
 
 [Tiếng Việt](./README.md) | **English**
 
@@ -23,154 +23,92 @@
 
 <br/>
 
-[Why AegisChat](#why-aegischat) ·
-[Showcase](#visual-showcase) ·
-[Architecture](#architecture--polyglot-persistence) ·
-[Benchmarks](#dataset-model-v100--benchmarks) ·
-[Getting Started](#getting-started) ·
-[API Overview](#api-queues--websocket-overview) ·
+[Screenshots](#screenshots) ·
+[Features](#key-features) ·
+[Architecture](#architecture) ·
+[AI & Benchmarks](#ai-model--benchmarks) ·
+[Quick Start](#quick-start) ·
+[For Developers](#for-developers) ·
 [Roadmap](#roadmap)
 
 </div>
 
 ---
 
-## Table of Contents
+Waiting for user reports lets harmful media linger in chat; relying on a single static threshold either blocks harmless everyday photos or lets repeat offenders slip through. **AegisChat** takes a practical middle ground:
 
-- [Why AegisChat?](#why-aegischat)
-- [Visual Showcase](#visual-showcase)
-- [Key Features](#key-features)
-- [Architecture & Polyglot Persistence](#architecture--polyglot-persistence)
-- [Dataset, Model v1.0.0 & Benchmarks](#dataset-model-v100--benchmarks)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-- [Environment Variables Reference](#environment-variables-reference)
-- [Demo Accounts](#demo-accounts)
-- [API, Queues & WebSocket Overview](#api-queues--websocket-overview)
-- [Testing & Build Verification](#testing--build-verification)
-- [Security, Privacy & Ethics](#security-privacy--ethics)
-- [Project Structure](#project-structure)
-- [Roadmap](#roadmap)
-- [Team, Acknowledgements & Documentation](#team-acknowledgements--documentation)
-- [License](#license)
+- **Instant text chat** — image and video checks run asynchronously in background queues so messages are never delayed by AI.
+- **Context-aware actions** — media is sorted into four classes (`Safe`, `Blood_Gore`, `Weapon_Threat`, `Fighting_Assault`) and handled differently based on **recipient age** and **sender trust score**.
+- **Lightweight and transparent** — **MobileNetV3-Large** runs on CPU via ONNX Runtime (`4.80 ms` per single image) and shows **Grad-CAM** heatmaps so moderators can see exactly what triggered a flag.
 
 ---
 
-## Why AegisChat?
+## Screenshots
 
-Moderating violent images and videos inside real-time chat apps involves a painful trade-off:
+### Three-Column Chat & Tiered Image Filtering
 
-| Approach | Safety | User Experience | Latency & Cost |
-| :--- | :--- | :--- | :--- |
-| **Manual reports only** | Reactive — harmful media stays visible until reported | Poor for recipients (especially minors) | Slow human backlog |
-| **Static global threshold** | Too strict on harmless red/action media or too lax on repeat offenders | Frequent false blocks or missed abuse | Fixed, ignores user context |
-| **AegisChat (Context-Aware AI)** | Server-enforced `MINOR` protection + adaptive thresholds by sender `trust_score` | Text chat stays instant; harmless foods/games stay visible; adults can appeal or unblur | **`4.80 ms` ONNX CPU** (`13.44 ms` end-to-end), async off main chat path |
+<img src="docs/assets/chat-3col.png" alt="Three-column chat interface with tiered image moderation" width="100%"/>
 
-AegisChat classifies uploaded media into four classes: **`Safe`**, **`Blood_Gore`**, **`Weapon_Threat`**, and **`Fighting_Assault`**.
+Safe images render inline. Suspected gore is blocked with an **Appeal** button, while moderate weapon images are blurred for adults with an opt-in **View image** toggle.
 
----
+### Admin Portal — Original vs. Grad-CAM Review
 
-## Visual Showcase
+<img src="docs/assets/admin-gradcam.png" alt="Admin Portal review queue with Grad-CAM comparison" width="100%"/>
 
-### Three-Column Chat & Tiered Image Moderation
-<p align="center">
-  <img src="docs/assets/chat-3col.png" alt="Three-column chat interface with tiered image moderation" width="100%"/>
-</p>
-<sub>Safe media renders inline, suspected gore is blocked with an <b>Appeal</b> button, and moderate weapon/fighting images are blurred for adults with an opt-in reveal toggle.</sub>
+Moderators claim or unclaim tickets, compare original images side by side with real Grad-CAM heatmaps (`features.16.0`), and inspect probability scores across all four classes.
 
-### Admin Portal — Side-by-Side Original vs. Grad-CAM Review
-<p align="center">
-  <img src="docs/assets/admin-gradcam.png" alt="Admin Portal review queue with real Grad-CAM comparison" width="100%"/>
-</p>
-<sub>Moderators claim or unclaim tickets, compare original media against real Grad-CAM heatmaps (<code>features.16.0</code>), and inspect 4-class probability scores.</sub>
+### Admin Portal — AI Model Monitoring & Sample Uploads
 
-### Admin Portal — AI Model Metrics & <code>ADMIN_UPLOAD</code> Queue
-<p align="center">
-  <img src="docs/assets/admin-ai-model.png" alt="Admin Portal AI Model tab with ADMIN_UPLOAD queue" width="100%"/>
-</p>
-<sub>Track live <code>Macro-F1</code>, <code>FPR</code>, and pending samples, and drag-and-drop labeled images to trigger <code>Live Head-Retrain</code>.</sub>
+<img src="docs/assets/admin-ai-model.png" alt="Admin Portal AI Model tab and pending sample queue" width="100%"/>
 
-<details>
-<summary><b>CPU Speed Benchmark &amp; Red-Color Bias Check</b></summary>
-<br/>
-
-<p align="center">
-  <img src="docs/assets/red-bias-test.jpg" alt="Red-bias trap test on watermelon, pasta, and birthday cake" width="100%"/><br/>
-  <sub><b>Red-Bias Trap Test</b> — Common red-toned foods &amp; cake knife all classified as <code>Safe</code> (&gt; 99.7%)</sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/cpu-latency.png" alt="CPU inference latency comparison between PyTorch Eager and ONNX Runtime" width="100%"/><br/>
-  <sub><b>CPU Latency Benchmark</b> — ONNX Runtime accelerates single-image inference by <b>5.93×</b> vs. PyTorch eager</sub>
-</p>
-
-</details>
+Track live `Macro-F1`, `FPR`, and pending sample counts, and drag-and-drop labeled images (`ADMIN_UPLOAD`) ahead of the next retraining cycle.
 
 ---
 
 ## Key Features
 
-### Real-Time Messaging & Authentication
-- Direct (`1-1`) and group chats with Messenger-style folders (`INBOX`, `REQUEST`, `ARCHIVED`, `RESTRICTED`), nicknames, room themes, typing indicators, online presence, shared media/files/links tabs, and browser/chime notifications.
-- Dual authentication: email/password with **6-digit OTP verification** (hashed in Redis, 10-minute TTL) and **Google OAuth 2.0** (server-side `idToken` verification).
-- **Neutral Age Gate** 3-step full-screen onboarding for new Google accounts — collects date of birth without hinting at the 18+ lock threshold to reduce age spoofing.
-- Safe Google avatar import enforcing SSRF domain allowlisting (`*.googleusercontent.com`), `≤ 5 MB` size cap, magic-byte validation, and synchronous AI `SAFE` screening before storing in MinIO.
-
-### Multi-Layer Safety & Context-Aware AI
-- **Age-tier protection (`MINOR` / `ADULT`):** Under-18 accounts are locked to `personal_shield = LOCKED_STRICT`; the backend strips sensitive URLs (`mediaUrl = null`) before responding. Accounts auto-upgrade to `ADULT` (`ON` — safe by default) upon turning 18.
-- **Dynamic Trust Score (`0–100`):** Thresholds tighten smoothly as a sender's trust drops. Only `Blood_Gore` or low-trust offenders trigger hard `BLOCKED` automatically; moderate `Weapon_Threat` / `Fighting_Assault` images default to `BLURRED` for adults.
-- **Escalating controls:** Trust `< 50` (`MONITORED`) enforces AI pre-check (`PREMOD_HOLD`); trust `< 20` (`MEDIA_RESTRICTED`) temporarily disables image/video uploads. False-positive appeals marked safe refund 100% of deducted points.
-
-### Explainable Review (XAI) & Active Learning
-- **Selective ticket policy:** Only `PREMOD_HOLD` items and user-initiated appeals/reports (`FALSE_POSITIVE_APPEAL`, `FALSE_NEGATIVE_REPORT`) automatically enter the admin queue, keeping moderator load manageable while server-side `MINOR` filtering remains enforced independently.
-- Unified **Admin Portal** with ticket claim/unclaim locks, side-by-side original vs. **Grad-CAM (`features.16.0`)** heatmaps, lightbox zoom, 4-class probability charts, user management (10/page pagination), and audit logs.
-- **`Live Head-Retrain` & Rollback:** Curate labeled samples (including manual **`ADMIN_UPLOAD`** images), freeze the MobileNetV3-Large backbone, mix **70% new / 30% core replay**, run the **Golden Test Evaluation Gate** before deployment, and hot-reload or roll back paired `.onnx` + `.pth` weights from MinIO without downtime.
-
-### Two-Phase Video Pipeline
-- Validates video uploads (`MP4`/`WEBM`, `≤ 50 MB`, `≤ 60 s` via `ffprobe`).
-- **Phase 1:** Extracts `I-frame`s (with fallback sampling when intervals exceed 2 s) and removes static frames via **`Grid Motion Diff 4×4`**, followed by mini-batch ONNX inference.
-- **Phase 2:** Zooms into suspicious windows at `3–4 fps` with a temporal sliding window (`W = 3`), supports early stopping on severe violations, saves `.webp` evidence frames + Grad-CAM overlays, and plots violated segments on the chat timeline.
+- **Chat & authentication:** Direct (`1-1`) and group chats with inbox folders (`INBOX`, `REQUEST`, `ARCHIVED`, `RESTRICTED`), nicknames, room themes, typing indicators, online presence, and shared media/files/links tabs. Supports email + 6-digit OTP (Redis, 10-min TTL) and Google OAuth 2.0 with a neutral 3-step age onboarding flow.
+- **Multi-layer safety:** Accounts under 18 (`MINOR`) stay locked in strict mode — the server strips sensitive URLs (`mediaUrl = null`) before responding. Users automatically upgrade to `ADULT` (shield stays `ON` by default) when turning 18.
+- **Dynamic trust score (`0–100`):** Lower sender trust automatically tightens moderation thresholds. Below `50` (`MONITORED`), media waits for pre-moderation; below `20` (`MEDIA_RESTRICTED`), media uploads pause temporarily. Approved appeals refund 100% of deducted points.
+- **Focused moderation queue & live updates:** The admin queue prioritizes pre-moderated items (`PREMOD_HOLD`) and user-submitted appeals or reports. Admins can curate samples, run `Live Head-Retrain` on CPU behind an automatic evaluation gate, and roll back model pairs on MinIO in milliseconds.
+- **Two-step video filtering:** Accepts `MP4`/`WEBM` (`≤ 50 MB`, `≤ 60 s`). Step 1 extracts `I-frame`s, skips static scenes via `Grid Motion Diff 4×4`, and runs batched ONNX inference; step 2 inspects suspicious windows at `3–4 fps`, saves `.webp` evidence frames with Grad-CAM, and marks violated ranges on the video timeline.
 
 ---
 
-## Architecture & Polyglot Persistence
+## Architecture
 
-<p align="center">
-  <img src="docs/assets/architecture.png" alt="AegisChat asynchronous microservices and polyglot persistence architecture" width="100%"/>
-</p>
+<img src="docs/assets/architecture.png" alt="AegisChat asynchronous microservices architecture" width="100%"/>
 
-Text messages bypass AI completely for low latency. Uploaded media streams to MinIO, creates a `PENDING` record in MongoDB, and dispatches a job through RabbitMQ (`moderation.image.queue` or `moderation.video.queue` — separated with prefetch limits so long videos never stall single images).
+Text messages skip AI entirely. Images and videos upload to MinIO, create a `PENDING` record in MongoDB, and dispatch into separate RabbitMQ queues (`moderation.image.queue` and `moderation.video.queue`) so long videos never stall single images.
 
-| Store / Broker | Responsibility | Host Port(s) |
-| :--- | :--- | :--- |
-| **PostgreSQL 16** | ACID source of truth: 10 relational tables (`users`, `friendships`, `chat_rooms`, `room_members`, `trust_score_logs`, `moderation_tickets`, `training_samples`, `model_versions`, `ai_global_configs`, `audit_logs`) | `15432` |
-| **MongoDB 8** | High-throughput `chat_messages` collection (`ai_metadata`, `video_analysis`, `explainability`, `human_review`, idempotent `sync_version`) | `17017` |
-| **Redis 7** | Content-addressed `SHA-256` inference cache (raw probabilities only, never trust-dependent actions), online presence heartbeats & OTP hashes | `16379` |
-| **MinIO** | S3-compatible storage across 4 buckets: `raw-media`, `gradcam-heatmaps`, `video-evidence-frames`, `active-learning` | `19000` (API) / `19001` (UI) |
-| **RabbitMQ** | Async task & polyglot sync queues (`moderation.*`, `db.sync.*`) with dead-letter queues (`moderation.dlq`, `db.sync.dlq`) | `25672` (AMQP) / `25673` (UI) |
-| **Spring Boot 4.2** | REST API, JWT & Google Auth, WebSocket STOMP broker, dynamic threshold engine, server-side `mediaUrl` redaction, `@Transactional` review & sync publisher | `8088` |
-| **FastAPI AI Service** | ONNX Runtime CPU inference, PyTorch Grad-CAM hook (`features.16.0`), two-phase video worker, synchronous avatar moderation & `Live Head-Retrain` | `8090` |
-| **React + Vite** | Three-column chat UI, Google 3-step onboarding, video timeline panel & unified 4-tab Admin Portal | `5174` |
+| Component | Stack | Role | Default Port(s) |
+| :--- | :--- | :--- | :--- |
+| **Web App** | React 18, TypeScript, Vite, TailwindCSS, STOMP/SockJS, Google Identity | 3-column chat, Google onboarding, video timeline & 4-tab Admin Portal | `5174` |
+| **Backend** | Java 25 LTS, Spring Boot 4.2.0, Spring Security, JPA, MongoDB, AMQP, WebSocket | REST API, JWT & Google Auth, dynamic thresholds, `mediaUrl` redaction & sync | `8088` |
+| **AI Service** | Python 3.11–3.14, FastAPI, MobileNetV3-Large, PyTorch, ONNX Runtime, OpenCV, FFmpeg | CPU inference, Grad-CAM (`features.16.0`), two-step video & `Live Head-Retrain` | `8090` |
+| **PostgreSQL** | PostgreSQL 16 | 10 ACID tables (users, rooms, tickets, trust logs, model versions, audit logs) | `15432` |
+| **MongoDB** | MongoDB 8 | High-throughput messages with AI metadata, video results & idempotent sync | `17017` |
+| **Redis** | Redis 7 | `SHA-256` raw-score cache, online presence heartbeats & hashed OTPs | `16379` |
+| **MinIO** | MinIO S3 | 4 buckets: raw media, Grad-CAM heatmaps, video evidence & active-learning samples | `19000` / `19001` |
+| **RabbitMQ** | RabbitMQ 3 | Moderation & sync queues with dead-letter queues (`moderation.dlq`, `db.sync.dlq`) | `25672` / `25673` |
 
 ---
 
-## Dataset, Model `v1.0.0` & Benchmarks
+## AI Model & Benchmarks
 
-### Download Weights & Clean Dataset
+### Weights & Dataset Download
 
-Model weights and datasets are excluded from Git and hosted on Google Drive:
-
-> **[AegisChat — Dataset & Models (Google Drive)](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8)**
+Model weights and datasets are excluded from Git. Download them from **[AegisChat — Dataset & Models (Google Drive)](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8)**:
 
 | Artifact | Size | Local Destination | Description |
 | :--- | :---: | :--- | :--- |
-| `models/model_v1.0.onnx` | `16.82 MB` | `ai-service/models/model_v1.0.onnx` | Exported CPU inference model (single file, no external `.data`) |
+| `models/model_v1.0.onnx` | `16.82 MB` | `ai-service/models/model_v1.0.onnx` | CPU inference weights (single file) |
 | `models/model_v1.0.pth` | `17.07 MB` | `ai-service/models/model_v1.0.pth` | PyTorch checkpoint for Grad-CAM & `Live Head-Retrain` |
 | `aegis_dataset.zip` | `492.46 MB` | *(extract outside repo for training)* | Clean 4-class dataset (`4,710` images) |
 
-### Dataset Distribution (`4,710` Clean Images)
+### Clean Dataset (`4,710` Images)
 
-Curated from RLVS, Roboflow `blood_violence`, Kaggle wound/weapon collections, and diverse `Safe` hard negatives (250 red-biased foods/fruits, 140 kitchen utensils, 100 clean memes, screenshots, and 35 3D game guns). Verified: **`0` corrupt files**, **`0` duplicate SHA-256 hashes**, **`0` `source_group` leakage** across splits.
+Built from RLVS, Roboflow `blood_violence`, Kaggle wound/weapon collections, and challenging safe everyday photos (250 red-toned foods, 140 kitchen utensils, 100 clean memes, screenshots, and 35 3D game guns). After removing corrupt files, synthetic AI images, heavy borders, and 432 near-duplicate pairs (`dHash ≤ 6`), splits are grouped by `source_group` to prevent leakage — **`0` corrupt files** and **`0` duplicate `SHA-256` hashes**.
 
 | Class | `train` (70%) | `val` (15%) | `golden_test` (15%) | Total |
 | :--- | :---: | :---: | :---: | :---: |
@@ -180,15 +118,11 @@ Curated from RLVS, Roboflow `blood_violence`, Kaggle wound/weapon collections, a
 | `Fighting_Assault` | 863 | 184 | 183 | **1,230** |
 | **Total** | **3,299** | **706** | **705** | **4,710** |
 
-*Data cleaning:* removed corrupt files, synthetic AI images, heavy borders, and 432 near-duplicate pairs (`dHash ≤ 6`); balanced CCTV video sources and grouped all splits by `source_group` to prevent leakage.
+### Model `v1.0.0` Evaluation (`705` Test Images)
 
-### Model `v1.0.0` Evaluation (`golden_test`, `705` Images)
+<img src="docs/assets/golden-test-cm.png" alt="4x4 confusion matrix on 705 independent Golden Test images" width="100%"/>
 
-<p align="center">
-  <img src="docs/assets/golden-test-cm.png" alt="4x4 Confusion Matrix on 705 independent Golden Test images" width="100%"/>
-</p>
-
-Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Focal Loss`, `seed = 42`, peak Stage-2 checkpoint at **Epoch 09** with `val_F1 = 0.9517`, early stop at Epoch 14).
+Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Focal Loss`, `seed = 42`, best checkpoint at **Epoch 09** with `val_F1 = 0.9517`, early stop at Epoch 14).
 
 | Class / Metric | Precision | Recall | F1-Score | Support |
 | :--- | :---: | :---: | :---: | :---: |
@@ -199,62 +133,61 @@ Trained on Google Colab Pro (`NVIDIA L4 24 GB`, 2-stage transfer learning, `Foca
 | **Accuracy** | — | — | **`0.9404` (663/705)** | **705** |
 | **Macro Average** | `0.9403` | `0.9408` | **`0.9405`** | **705** |
 
-### Local CPU Benchmark Summary
+### CPU Inference Speed
 
-| Experiment | Result | Notes |
+<img src="docs/assets/cpu-latency.png" alt="CPU inference latency comparison between PyTorch Eager and ONNX Runtime" width="100%"/>
+
+ONNX Runtime speeds up single-image inference by **5.93×** compared to eager PyTorch on the same local CPU (`4.80 ms` vs. `28.46 ms`, `p95: 6.05 ms`, `13.44 ms` end-to-end).
+
+| Benchmark | Result | Details |
 | :--- | :--- | :--- |
-| **PyTorch vs. ONNX (`batch = 1`)** | `28.46 ms` → **`4.80 ms`** (`5.93×`) | `p95: 6.05 ms`, max diff `6.26e-7`, end-to-end **`13.44 ms`** |
-| **PyTorch vs. ONNX (`batch = 8`)** | `127.11 ms` → **`71.62 ms`** (`1.77×`) | **`8.95 ms/frame`**, max diff `3.49e-6` |
-| **Dynamic Threshold (moderate weapon `S_viol = 0.6554`)** | `BLURRED` (trust 100/60) → **`BLOCKED`** (trust 35) | Red-bias watermelon (`0.0019`) stays `SAFE` at all trust levels |
-| **Two-Phase Video Pipeline (`4` controlled `golden_test` sequences)** | Static 30s: **`30 → 1` frame (`96.7%` saved)**; Short weapon 20s: **`20 → 4` (`80.0%`)** | Multi-fight 30s caught both segments (`56.7%` saved); dynamic safe kept `25/25` |
-| **`Live Head-Retrain` (CPU)** | **`14.03 s`** / cycle | Verified automatically by the **Evaluation Gate** before rollout; hot **`Rollback` in `99.3 ms`** |
+| **PyTorch → ONNX (`batch = 1`)** | `28.46 ms` → **`4.80 ms`** (`5.93×`) | Max probability diff `6.26e-7` |
+| **PyTorch → ONNX (`batch = 8`)** | `127.11 ms` → **`71.62 ms`** (`1.77×`) | **`8.95 ms`/frame**, max diff `3.49e-6` |
+| **Dynamic threshold (weapon `S_viol = 0.6554`)** | `BLURRED` (trust 100/60) → **`BLOCKED`** (trust 35) | Watermelon (`0.0019`) stays `SAFE` at every trust level |
+| **Two-step video (4 `golden_test` sequences)** | Static 30s: **`30 → 1`** (`96.7%`); weapon 20s: **`20 → 4`** (`80.0%`) | Multi-fight 30s caught both (`56.7%`); dynamic safe kept `25/25` |
+| **`Live Head-Retrain` (CPU)** | **`14.03 s`** / cycle | Checked by the evaluation gate before rollout; hot rollback in **`99.3 ms`** |
+
+### Red-Color Bias Check
+
+<img src="docs/assets/red-bias-test.jpg" alt="Red-color bias check on watermelon, pasta, and birthday cake" width="100%"/>
+
+All three red-toned food photos and the cake knife classify cleanly as **`Safe` (`> 99.7%`)**, avoiding false gore or weapon flags.
 
 ---
 
-## Tech Stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 18, TypeScript, Vite, TailwindCSS, STOMP/SockJS client, Lucide Icons, Google Identity Services |
-| **Backend** | Java 25 LTS, Spring Boot 4.2.0, Spring Security (JWT + OAuth ID token validation), Spring Data JPA & MongoDB, Spring AMQP, Spring WebSocket STOMP, MapStruct, Maven 3.9+ |
-| **AI & Computer Vision** | Python 3.11–3.14, FastAPI, Uvicorn, MobileNetV3-Large, PyTorch CPU, ONNX Runtime, OpenCV, Pillow, NumPy, Grad-CAM (`features.16.0`), FFmpeg/ffprobe |
-| **Data & Messaging** | PostgreSQL 16, MongoDB 8, Redis 7, MinIO S3, RabbitMQ 3 (with Management UI & DLX/DLQ) |
-| **Training & Testing** | Google Colab Pro (`NVIDIA L4 24 GB`), JUnit 5 + Mockito, Pytest, TypeScript compiler (`tsc`) |
-
----
-
-## Getting Started
+## Quick Start
 
 > For a beginner-friendly walkthrough designed for grading from a `.zip` package, see **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)** (Vietnamese).
 
-### Prerequisites
-- **Docker Desktop** (running)
-- **Java 25 LTS** + **Maven 3.9+**
-- **Python 3.11–3.14**
-- **Node.js 22 LTS**
-- **FFmpeg / ffprobe** *(optional — required only for `.mp4` / `.webm` video duration validation & frame extraction)*
+**Prerequisites:** Docker Desktop (running), Java 25 LTS + Maven 3.9+, Python 3.11–3.14, Node.js 22 LTS *(optional: FFmpeg/ffprobe for `.mp4`/`.webm` video checks)*.
 
-### 1. Start Infrastructure & Generate `.env`
+### 1. Start Docker Infrastructure & Create `.env`
+
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
-git checkout dev   # Latest integrated development branch
+git checkout dev   # Latest integrated branch
 
 .\scripts\dev.ps1 up
 .\scripts\dev.ps1 status
 ```
-This copies `.env.example` → `.env` (if missing), launches all 5 Docker services, initializes the 4 MinIO buckets with seed media, creates RabbitMQ queues/DLQs, and seeds PostgreSQL with 8 demo accounts.
+
+This copies `.env.example` → `.env`, launches 5 infrastructure containers, initializes 4 MinIO buckets with sample media, declares RabbitMQ queues, and seeds 8 demo accounts.
 
 ### 2. Enable Real AI Inference (Optional)
-Download `model_v1.0.onnx` and `model_v1.0.pth` from [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8) into `ai-service/models/`, then edit `.env`:
+
+Download `model_v1.0.onnx` and `model_v1.0.pth` from [Google Drive](https://drive.google.com/drive/folders/1RuIFUsasXftS0sQPhqKPIKRSeQtgOct8) into `ai-service/models/`, then update `.env`:
+
 ```env
 AI_INFERENCE_MODE=onnx
 ```
-*(Leave `AI_INFERENCE_MODE=mock` if you only want to run the chat UI and workflow without downloading model weights.)*
 
-### 3. Run the Three Application Services (3 PowerShell Windows)
+*(Keep the default `AI_INFERENCE_MODE=mock` if you only want to test the chat UI without downloading model weights.)*
+
+### 3. Start the Three App Services (3 PowerShell Windows)
+
 ```powershell
-# Terminal 1 — Backend API & STOMP (http://localhost:8088)
+# Terminal 1 — Backend (http://localhost:8088)
 cd backend
 mvn spring-boot:run
 
@@ -264,27 +197,34 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8090
 
-# Terminal 3 — Frontend Dev Server (http://localhost:5174)
+# Terminal 3 — Frontend (http://localhost:5174)
 cd frontend
 npm install
 npm run dev
 ```
 
-### 4. Verify & Shut Down
-- Open **http://localhost:5174** in your browser.
-- Check AI readiness at **http://localhost:8090/health** (look for `"mode": "onnx"` and `"modelVersion": "v1.0.0"`).
-- Stop Docker services while keeping data: `.\scripts\dev.ps1 down`
-- Reset all volumes and re-seed demo data: `.\scripts\dev.ps1 reset`
+Open **http://localhost:5174** in your browser, or verify AI status at **http://localhost:8090/health** (`"mode": "onnx"`, `"modelVersion": "v1.0.0"`). Stop Docker with `.\scripts\dev.ps1 down` (keeps data) or `.\scripts\dev.ps1 reset` (fresh seed).
 
----
+### Demo Accounts
 
-## Environment Variables Reference
+All 8 seeded accounts (`infra/postgres/02-seed.sql`) share the password **`Aegis@2026`**:
 
-Key variables defined in [`.env.example`](./.env.example) (never commit your real `.env`):
+| Username | Role | Age Tier | Shield | Trust / Status | Best Used For |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Thresholds, `ADMIN_UPLOAD`, Retrain/Rollback & audit logs |
+| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Claiming tickets, Grad-CAM review & user management |
+| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` | Normal chat, toggling shield & filing appeals |
+| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` | Group chat / receiver view |
+| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` | Group chat / video upload |
+| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` | Testing server-side `mediaUrl = null` (`< 18`) |
+| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` | Standard member account |
+| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` | Triggering pre-moderation (`PREMOD_HOLD`) |
 
 <details>
 <summary><b>Show key environment variables (<code>.env.example</code>)</b></summary>
 <br/>
+
+Never commit your real `.env` file.
 
 | Variable | Default | Required | Description |
 | :--- | :--- | :---: | :--- |
@@ -293,85 +233,28 @@ Key variables defined in [`.env.example`](./.env.example) (never commit your rea
 | `RABBITMQ_PORT` / `RABBITMQ_MGMT_PORT` | `25672` / `25673` | Yes | AMQP broker and management UI |
 | `BACKEND_PORT` / `AI_SERVICE_PORT` / `FRONTEND_PORT` | `8088` / `8090` / `5174` | Yes | Application service ports |
 | `JWT_SECRET` | *(dev placeholder)* | Yes | Signing key (`>= 64` chars in production) |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Yes | Add tunnel origins (e.g., `https://*.trycloudflare.com`) if demoing remotely |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` | Yes | Add tunnel origins (e.g., `https://*.trycloudflare.com`) for remote demos |
 | `AI_INFERENCE_MODE` | `mock` | Yes | Set to `onnx` after placing `model_v1.0.{onnx,pth}` in `ai-service/models/` |
 | `AI_INTERNAL_API_KEY` | *(dev placeholder)* | Yes | Shared secret for `/internal/v1/*` AI endpoints |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | *(empty)* | Optional | 16-char Gmail App Password for real OTP email delivery |
-| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(empty)* | Optional | Same OAuth 2.0 Web Client ID; also whitelist your origin in Google Cloud Console |
+| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | *(empty)* | Optional | Same OAuth 2.0 Web Client ID; whitelist your origin in Google Cloud Console |
 
 </details>
 
 ---
 
-## Demo Accounts
+## For Developers
 
-All 8 seeded accounts (`infra/postgres/02-seed.sql`) share the password **`Aegis@2026`**:
-
-| Username | Role | Age Tier | Shield | Trust / Status | Best Used For |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `superadmin` | `SUPER_ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Admin management, AI thresholds, `ADMIN_UPLOAD`, Retrain/Rollback & audit logs |
-| `admin` | `ADMIN` | `ADULT` | `ON` | `100` / `GOOD` | Claiming tickets, Grad-CAM inspection & user moderation |
-| `hai` | `USER` | `ADULT` | `ON` | `96` / `GOOD` | Normal chat, toggling Personal Shield & submitting appeals |
-| `tam` | `USER` | `ADULT` | `ON` | `98` / `GOOD` | Group chat / receiver perspective |
-| `nam` | `USER` | `ADULT` | `ON` | `94` / `GOOD` | Group chat / video upload testing |
-| `kid_demo` | `USER` | `MINOR` | `LOCKED_STRICT` | `100` / `GOOD` | Verifying server-side `mediaUrl = null` protection (`< 18`) |
-| `linh_ngo` | `USER` | `ADULT` | `ON` | `90` / `GOOD` | Standard member account |
-| `spam_demo` | `USER` | `ADULT` | `ON` | `42` / `MONITORED` | Triggering `PREMOD_HOLD` pre-moderation |
-
----
-
-## API, Queues & WebSocket Overview
-
-Full contract specification: [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
-
-### Main REST Groups
-- **Auth:** `/api/v1/auth/register`, `login`, `refresh`, `verify-email`, `forgot-password`, `reset-password`, `google/config`, `google`
-- **Friends & Rooms:** `/api/v1/users/search`, `/api/v1/friends/**`, `/api/v1/rooms`, `/rooms/search`, `/rooms/{id}/reopen`, `/rooms/{id}/messages`, `/rooms/{id}/shared`
-- **Media & Appeals:** `POST /api/v1/messages/media` (`202 Accepted`), `GET .../stream`, `POST /api/v1/messages/{msgId}/appeal`
-- **Profile & Shield:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield` (`403` for `MINOR`), `.../trust-history`
-- **Admin & Super Admin:** `/api/v1/admin/tickets/**` (`claim`, `unclaim`, `resolve`), `/api/v1/admin/users/**`, `/api/v1/super-admin/ai/{config,models,samples,retrain,rollback}`, `/audit-logs`
-- **Internal AI (`X-Internal-Api-Key`):** `GET /health`, `POST /internal/v1/moderate/image`, `/internal/v1/retrain`, `/internal/v1/reload`
-
-### RabbitMQ Queues & STOMP Channels
-- **Queues:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue`, plus dead-letter queues `moderation.dlq` and `db.sync.dlq`.
-- **STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events` (per-recipient URL redaction), `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`.
-
----
-
-## Testing & Build Verification
-
-```powershell
-# Backend — 80/80 JUnit 5 + Mockito tests pass
-cd backend; mvn test
-
-# AI Service — 26/26 Pytest tests pass
-cd ai-service; .\.venv\Scripts\python.exe -m pytest
-
-# Frontend — TypeScript check + production build (2,130 modules, 0 errors)
-cd frontend; npx tsc --noEmit; npm run build
-```
-
----
-
-## Security, Privacy & Ethics
-
-- **Local-only inference:** Chat media is processed 100% inside the local stack — never sent to external third-party moderation APIs.
-- **Minor safety by design:** `MINOR` accounts cannot disable `personal_shield` (`403 Forbidden`), cannot change `date_of_birth`, and never receive URLs to non-`SAFE` media. New Google sign-ins pass through a **Neutral Age Gate**.
-- **SSRF & upload defense:** Google avatar imports allow only `https://*.googleusercontent.com`, enforce `≤ 5 MB` and magic-byte checks, and require synchronous AI `SAFE` classification.
-- **Anti-data-poisoning:** Only `ADMIN` / `SUPER_ADMIN` can approve or upload `training_samples`; every retrain candidate must pass the **Golden Test Evaluation Gate** before replacing the active model, with full **audit logging** and fast MinIO rollback.
-
----
-
-## Project Structure
+### Project Structure
 
 ```text
 aegischat/
 ├── backend/                  # Spring Boot 4.2 (Auth, Chat, STOMP, Trust, XAI, Polyglot Sync)
-├── ai-service/               # FastAPI (ONNX/PyTorch, Grad-CAM, Two-Phase Video, Live Retrain)
-│   └── models/               # Local model_v1.0.onnx & model_v1.0.pth (git-ignored)
+├── ai-service/               # FastAPI (ONNX/PyTorch, Grad-CAM, Two-Step Video, Live Retrain)
+│   └── models/               # Place model_v1.0.onnx & model_v1.0.pth (git-ignored)
 ├── frontend/                 # React + Vite + TypeScript + TailwindCSS
 ├── infra/                    # PostgreSQL, MongoDB, RabbitMQ, MinIO bootstrap scripts
-├── scripts/dev.ps1           # Windows Docker infrastructure helper (up/down/status/reset)
+├── scripts/dev.ps1           # Windows Docker helper (up/down/status/reset)
 ├── dataset/                  # manifest.csv & data cleaning/evaluation scripts
 ├── docs/                     # L1–L3 specs, design system, team docs & README assets
 ├── docker-compose.yml        # 5 core infrastructure services + minio-init
@@ -382,19 +265,56 @@ aegischat/
 └── LICENSE                   # MIT License
 ```
 
+### Tests & Build
+
+```powershell
+# Backend — 80/80 JUnit 5 + Mockito pass
+cd backend; mvn test
+
+# AI Service — 26/26 Pytest pass
+cd ai-service; .\.venv\Scripts\python.exe -m pytest
+
+# Frontend — TypeScript check & production build (2,130 modules, 0 errors)
+cd frontend; npx tsc --noEmit; npm run build
+```
+
+### Security & Privacy
+
+- **100% local AI:** Chat media never leaves your stack for third-party moderation APIs.
+- **Minor safety:** `MINOR` accounts cannot disable their shield (`403`), cannot edit `date_of_birth`, and never receive URLs to non-`SAFE` media. New Google accounts pass through a neutral age gate.
+- **Upload & SSRF defense:** Google avatar imports allow only `https://*.googleusercontent.com`, enforce `≤ 5 MB` and magic-byte checks, and require synchronous AI `SAFE` screening.
+- **Safe retraining:** Only `ADMIN` / `SUPER_ADMIN` can approve or upload training samples; every candidate model must clear the evaluation gate before rollout, with audit logging and quick rollback.
+
+<details>
+<summary><b>API endpoints, RabbitMQ queues &amp; STOMP channels</b></summary>
+<br/>
+
+Full contract specification: [`docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md`](docs/specs/L1-system/03-api-rabbitmq-stomp-contract.md).
+
+- **Auth:** `/api/v1/auth/register`, `login`, `refresh`, `verify-email`, `forgot-password`, `reset-password`, `google/config`, `google`
+- **Friends & Rooms:** `/api/v1/users/search`, `/api/v1/friends/**`, `/api/v1/rooms`, `/rooms/search`, `/rooms/{id}/reopen`, `/rooms/{id}/messages`, `/rooms/{id}/shared`
+- **Media & Appeals:** `POST /api/v1/messages/media` (`202 Accepted`), `GET .../stream`, `POST /api/v1/messages/{msgId}/appeal`
+- **Profile & Shield:** `GET/PATCH /api/v1/users/me`, `.../avatar`, `.../shield` (`403` for `MINOR`), `.../trust-history`
+- **Admin & Super Admin:** `/api/v1/admin/tickets/**` (`claim`, `unclaim`, `resolve`), `/api/v1/admin/users/**`, `/api/v1/super-admin/ai/{config,models,samples,retrain,rollback}`, `/audit-logs`
+- **Internal AI (`X-Internal-Api-Key`):** `GET /health`, `POST /internal/v1/moderate/image`, `/internal/v1/retrain`, `/internal/v1/reload`
+- **RabbitMQ Queues:** `moderation.image.queue`, `moderation.video.queue`, `moderation.result.queue`, `db.sync.queue`, plus `moderation.dlq` and `db.sync.dlq`
+- **STOMP:** `/app/chat.sendText`, `/app/chat.typing`, `/topic/room.{roomId}`, `/user/queue/room-events` (per-recipient URL redaction), `/user/queue/moderation-alerts`, `/user/queue/friend-events`, `/topic/admin.tickets`
+
+</details>
+
 ---
 
 ## Roadmap
 
-- [ ] Expand hard-negative collection via active learning to further boost `Safe` precision (`FPR < 5%` target).
-- [ ] Expand end-to-end two-phase video benchmarks across diverse real-world `.mp4` clips decoded with FFmpeg.
-- [ ] Add `TextPlugin` (Vietnamese toxic language) and `AudioPlugin` (violent audio events) via `BaseModerationPlugin`.
-- [ ] Apply `INT8` post-training quantization on ONNX Runtime (`< 5 MB` target) to speed up `batch = 8` video throughput.
+- [ ] Expand safe hard-negative samples via active learning to keep improving `Safe` precision (`FPR < 5%` target).
+- [ ] Run broader two-step video tests across real-world `.mp4` clips decoded with FFmpeg.
+- [ ] Add `TextPlugin` (Vietnamese toxic language) and `AudioPlugin` (violent audio cues).
+- [ ] Apply `INT8` quantization on ONNX Runtime (`< 5 MB` target) to speed up `batch = 8` video processing.
 - [ ] Add HTTPS deployment, CI/CD pipelines, and Prometheus/Grafana drift monitoring.
 
 ---
 
-## Team, Acknowledgements & Documentation
+## Team & License
 
 **Course:** Intelligent Systems Development · Class `D23CQCNPM02-N` · Posts and Telecommunications Institute of Technology (PTIT HCMC)
 
@@ -404,10 +324,11 @@ aegischat/
 | `N23DCCN189` | **Nguyen Le Hoai Tam** | Vision AI & Image Flow |
 | `N23DCCN175` | **Dang Nguyen Hoang Nam** | Video AI & Alert Timeline |
 
-**Dataset Acknowledgements:** Built using open academic/community collections including RLVS, Roboflow `blood_violence`, Kaggle wound/weapon/food/utensil datasets, and curated safe everyday samples.
+Training data was curated from open academic datasets: RLVS, Roboflow `blood_violence`, Kaggle wound/weapon/food/utensil collections, and safe everyday photos.
 
 <details>
-<summary><b>Internal Engineering Specs & Team Docs</b></summary>
+<summary><b>Internal Engineering Specs &amp; Team Docs</b></summary>
+<br/>
 
 - [Repository Rules & Ownership (`AGENTS.md`)](AGENTS.md)
 - [L1 / L2 / L3 Spec Index (`docs/specs/README.md`)](docs/specs/README.md)
@@ -418,8 +339,4 @@ aegischat/
 
 </details>
 
----
-
-## License
-
-Released under the **[MIT License](./LICENSE)**. Dataset subsets retain their respective upstream licenses and are referenced solely for academic research and educational purposes.
+Released under the **[MIT License](./LICENSE)**. Upstream datasets retain their respective licenses and are used strictly for academic research and education.
