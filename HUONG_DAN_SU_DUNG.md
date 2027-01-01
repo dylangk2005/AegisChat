@@ -1,6 +1,6 @@
 # Hướng dẫn Cài đặt và Sử dụng AegisChat
 
-Tài liệu này hướng dẫn từng bước cách bật, chạy thử và trải nghiệm **AegisChat** trên máy Windows. Bạn có thể làm theo hướng dẫn này dù giải nén bản `.zip` nộp bài hay tải từ GitHub.
+Tài liệu này hướng dẫn từng bước cách khởi chạy và trải nghiệm toàn bộ tính năng của **AegisChat** trên máy Windows.
 
 [Chuẩn bị](#1-chuẩn-bị-trước-khi-chạy) ·
 [Khởi chạy](#2-khởi-chạy-hệ-thống-khoảng-5-phút) ·
@@ -18,7 +18,7 @@ Trước khi bắt đầu, bạn có thể chọn một trong hai cách khởi c
 
 ## 1. Chuẩn bị trước khi chạy
 
-Nếu bạn tải bản nén `.zip`, hãy giải nén vào thư mục ngắn và không có dấu tiếng Việt (ví dụ `D:\AegisChat\`). Cách này giúp tránh lỗi đường dẫn quá dài trên Windows khi cài thư viện Python hoặc Node.js.
+Nên đặt thư mục dự án ở đường dẫn ngắn, không có dấu tiếng Việt (ví dụ `D:\AegisChat\`) để tránh lỗi đường dẫn quá dài trên Windows khi cài thư viện Python hoặc Node.js.
 
 ### Phần mềm cần cài sẵn
 
@@ -50,7 +50,7 @@ aegischat/ai-service/models/model_v1.0.onnx   (16,82 MB)
 aegischat/ai-service/models/model_v1.0.pth    (17,07 MB)
 ```
 
-Bạn **không cần** tải tệp `aegis_dataset.zip` nếu chỉ muốn chạy thử hoặc chấm bài. Bộ ảnh này chỉ dùng khi kiểm tra hoặc huấn luyện lại mô hình.
+Bạn **không cần** tải tệp `aegis_dataset.zip` nếu chỉ muốn chạy thử ứng dụng. Bộ ảnh này chỉ dùng khi kiểm tra hoặc huấn luyện lại mô hình.
 
 ---
 
@@ -94,7 +94,7 @@ Mở tệp `aegischat/.env` bằng trình soạn thảo bất kỳ và tìm dòn
 - **Cách 1 (AI thật):** sau khi đã chép đủ hai tệp mô hình ở Mục 1, đổi thành `AI_INFERENCE_MODE=onnx`.
 - **Cách 2 (chế độ giả lập):** giữ nguyên mặc định `AI_INFERENCE_MODE=mock`.
 
-Các phần cấu hình gửi mã OTP qua email (`SMTP_*`) hoặc đăng nhập Google (`GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID`) là **tùy chọn**. Khi chấm bài bằng tài khoản dùng thử, bạn không cần điền các mục này.
+Các phần cấu hình gửi mã OTP qua email (`SMTP_*`) hoặc đăng nhập Google (`GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID`) là **tùy chọn**. Khi dùng 8 tài khoản mẫu có sẵn, bạn không cần điền các mục này.
 
 ### Bước 3: Mở ba cửa sổ PowerShell để chạy ứng dụng
 
@@ -214,4 +214,4 @@ Tất cả tài khoản dưới đây đều dùng chung mật khẩu **`Aegis@2
 | Trang `http://localhost:8090/health` vẫn báo `"mode": "mock"` | Kiểm tra lại hai tệp `.onnx` và `.pth` đã đặt đúng trong `ai-service/models/`, đổi `AI_INFERENCE_MODE=onnx` trong `.env` rồi khởi động lại cửa sổ Dịch vụ AI. |
 | Báo lỗi trùng cổng mạng | AegisChat đã tách riêng dải cổng (`5174`, `8088`, `8090`, `15432` đến `25673`). Hãy kiểm tra xem có phiên chạy cũ nào của dự án chưa tắt hay không. |
 | Gửi video `.mp4` báo lỗi đọc thời lượng | Máy chưa cài `ffmpeg` và `ffprobe`. Cài bằng lệnh `winget install Gyan.FFmpeg`, sau đó mở lại cửa sổ PowerShell. |
-| Đăng nhập Google báo lỗi tên miền không hợp lệ | Tên miền đang mở chưa được khai báo trên Google Cloud Console. Khi chấm bài, bạn chỉ cần dùng 8 tài khoản dùng thử có sẵn. |
+| Đăng nhập Google báo lỗi tên miền không hợp lệ | Tên miền đang mở chưa được khai báo trên Google Cloud Console. Bạn có thể dùng ngay 8 tài khoản mẫu có sẵn mà không cần cấu hình Google. |

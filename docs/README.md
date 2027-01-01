@@ -2,7 +2,7 @@
 
 Thư mục `docs/` lưu toàn bộ tài liệu kiến trúc, quy ước giao diện, sổ tay nhóm và ảnh minh họa của dự án **AegisChat**.
 
-Nếu bạn mới tiếp cận dự án hoặc đang chấm bài, hãy bắt đầu từ bảng **Bản đồ tài liệu** dưới đây để chọn đúng tệp cần đọc.
+Nếu mới làm quen với dự án, hãy bắt đầu từ bảng **Bản đồ tài liệu** dưới đây để chọn đúng tệp cần đọc.
 
 ---
 

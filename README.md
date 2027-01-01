@@ -190,16 +190,15 @@ Nhóm đã thử nghiệm trực tiếp với ảnh dưa hấu, mì Ý sốt cà
 
 ## Cài đặt và Khởi chạy
 
-Nếu bạn mở dự án từ **bản `.zip` nộp bài** hoặc mới chạy lần đầu, hãy xem hướng dẫn chi tiết từng bước trong **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
+Nếu mới cài đặt lần đầu, bạn có thể xem hướng dẫn từng bước tại **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)**.
 
 ### Chạy nhanh bằng 1 lệnh Docker (chỉ cần Docker Desktop)
 
-Đây là cách gọn nhất để chạy thử hoặc chấm bài. Bạn không cần cài thêm Java, Python, Node.js hay FFmpeg trên máy.
+Đây là cách nhanh nhất để khởi chạy trọn bộ hệ thống mà không cần cài thêm Java, Python, Node.js hay FFmpeg.
 
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
-git checkout dev   # Nhánh tích hợp mới nhất
 
 .\scripts\dev.ps1 up-all
 # Hoặc: docker compose --profile app up -d --build
@@ -307,7 +306,7 @@ aegischat/
 ├── docs/                     # Tài liệu hệ thống, bảng thuật ngữ và ảnh minh họa
 ├── docker-compose.yml        # Cấu hình năm dịch vụ nền trong Docker
 ├── .env.example              # Tệp mẫu cấu hình môi trường
-├── HUONG_DAN_SU_DUNG.md      # Hướng dẫn chạy thử từ bản đóng gói .zip
+├── HUONG_DAN_SU_DUNG.md      # Hướng dẫn cài đặt và trải nghiệm từng bước
 ├── README.md                 # Tài liệu tiếng Việt (mặc định)
 ├── README.en.md              # Tài liệu tiếng Anh
 └── LICENSE                   # Giấy phép MIT

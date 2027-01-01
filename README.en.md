@@ -190,16 +190,15 @@ To confirm the model is not fooled by red colors or harmless kitchen tools, it w
 
 ## Installation and Quick Start
 
-If you are running from a **submission `.zip` archive** or setting up for the first time, follow the step-by-step walkthrough in **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)** (Vietnamese).
+If you are setting up the project for the first time, see the step-by-step guide in **[HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)** (Vietnamese).
 
 ### One-Command Docker Launch (Docker Desktop only)
 
-This is the fastest way to run or grade the entire platform. You do not need to install Java, Python, Node.js, or FFmpeg locally.
+This is the fastest way to launch the full platform without installing Java, Python, Node.js, or FFmpeg locally.
 
 ```powershell
 git clone https://github.com/dylangk2005/AegisChat.git
 cd AegisChat
-git checkout dev   # Latest integrated branch
 
 .\scripts\dev.ps1 up-all
 # Or: docker compose --profile app up -d --build
@@ -307,7 +306,7 @@ aegischat/
 ├── docs/                     # System docs, plain glossary, and README images
 ├── docker-compose.yml        # Five core infrastructure services in Docker
 ├── .env.example              # Environment configuration template
-├── HUONG_DAN_SU_DUNG.md      # Step-by-step guide for running from a .zip file
+├── HUONG_DAN_SU_DUNG.md      # Step-by-step setup and usage guide
 ├── README.md                 # Vietnamese documentation (default)
 ├── README.en.md              # English documentation
 └── LICENSE                   # MIT License
