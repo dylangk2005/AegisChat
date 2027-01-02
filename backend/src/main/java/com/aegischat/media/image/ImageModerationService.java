@@ -102,7 +102,11 @@ public class ImageModerationService {
             throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Ảnh không được vượt quá 10 MB.");
         }
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_MIME.contains(contentType.toLowerCase())) {
+        if (contentType == null) {
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.");
+        }
+        contentType = contentType.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_MIME.contains(contentType)) {
             throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.");
         }
 
@@ -113,9 +117,15 @@ public class ImageModerationService {
         } catch (Exception ex) {
             throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Không thể đọc dữ liệu tệp ảnh.");
         }
+        if (bytes.length > MAX_IMAGE_BYTES) {
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Ảnh không được vượt quá 10 MB.");
+        }
+        if (!hasExpectedSignature(contentType, bytes)) {
+            throw new ApiException(ErrorCode.MEDIA_INVALID_TYPE, "Nội dung tệp không khớp với định dạng ảnh đã khai báo.");
+        }
         String sha256 = sha256Hex(bytes);
 
-        String ext = switch (contentType.toLowerCase()) {
+        String ext = switch (contentType) {
             case "image/png" -> "png";
             case "image/webp" -> "webp";
             default -> "jpg";
@@ -184,6 +194,34 @@ public class ImageModerationService {
         );
 
         return Map.of("messageId", msgId, "moderationStatus", ModerationStatus.PENDING.name());
+    }
+
+    private static boolean hasExpectedSignature(String contentType, byte[] bytes) {
+        return switch (contentType) {
+            case "image/jpeg" -> bytes.length >= 3
+                    && (bytes[0] & 0xff) == 0xff
+                    && (bytes[1] & 0xff) == 0xd8
+                    && (bytes[2] & 0xff) == 0xff;
+            case "image/png" -> bytes.length >= 8
+                    && (bytes[0] & 0xff) == 0x89
+                    && bytes[1] == 'P'
+                    && bytes[2] == 'N'
+                    && bytes[3] == 'G'
+                    && bytes[4] == 0x0d
+                    && bytes[5] == 0x0a
+                    && bytes[6] == 0x1a
+                    && bytes[7] == 0x0a;
+            case "image/webp" -> bytes.length >= 12
+                    && bytes[0] == 'R'
+                    && bytes[1] == 'I'
+                    && bytes[2] == 'F'
+                    && bytes[3] == 'F'
+                    && bytes[8] == 'W'
+                    && bytes[9] == 'E'
+                    && bytes[10] == 'B'
+                    && bytes[11] == 'P';
+            default -> false;
+        };
     }
 
     private ModerationJobDto.GlobalConfigDto loadGlobalConfigDto() {

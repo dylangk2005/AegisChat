@@ -28,7 +28,7 @@ superseded_by: null
 - [ ] **T-04:** Cài đặt `ImageUploadController` & `ImageModerationService` (`JPEG/PNG/WEBP <= 10MB`, check `trust_score >= 20`, upload MinIO `raw-media`, tính `SHA-256` lưu MongoDB `PENDING`, đẩy `moderation.image.queue`)
   - **File:** `backend/src/main/java/com/aegischat/media/image/ImageUploadController.java`, `backend/src/main/java/com/aegischat/media/image/ImageModerationService.java`
   - **DoD:** `02-image-upload-and-appeal.http` upload ảnh trả `202 Accepted` và Worker xử lý trả kết quả cập nhật status.
-- [ ] **T-05:** Cài đặt `AppealController` (`POST /api/v1/messages/{msgId}/appeal`) & viết Unit Test JUnit 5 cho luồng Ảnh và Appeal
+- [x] **T-05:** Cài đặt `AppealController` (`POST /api/v1/messages/{msgId}/appeal`) & viết Unit Test JUnit 5 cho luồng Ảnh và Appeal
   - **File:** `backend/src/main/java/com/aegischat/media/image/AppealController.java`, `backend/src/test/java/com/aegischat/media/image/ImageModerationServiceTest.java`, `backend/src/test/java/com/aegischat/media/image/AppealControllerTest.java`
   - **DoD:** `mvn test -Dtest="*Image*,*Appeal*"` pass 100%.
 

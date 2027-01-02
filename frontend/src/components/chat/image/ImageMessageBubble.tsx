@@ -29,16 +29,25 @@ export function ImageMessageBubble({
   const isSafe = status === "SAFE" || status === "OVERRIDDEN_SAFE";
   const isBlocked = status === "BLOCKED" || status === "OVERRIDDEN_BLOCKED";
   const isSender = message.senderId === viewer.id;
+  const isPremodHold = String(status) === "PREMOD_HOLD";
 
-  if (status === "PENDING") {
+  if (status === "PENDING" || isPremodHold) {
     return (
       <div className="minor-locked-box">
-        <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--brand)" }} />
+        {isPremodHold ? (
+          <ShieldOff className="h-4 w-4 shrink-0" />
+        ) : (
+          <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--brand)" }} />
+        )}
         <div>
           <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
-            Đang kiểm tra ảnh...
+            {isPremodHold ? "Đang chờ kiểm duyệt" : "Đang kiểm tra ảnh..."}
           </div>
-          <div>Hệ thống đang quét độ an toàn của hình ảnh.</div>
+          <div>
+            {isPremodHold
+              ? "Ảnh sẽ chỉ hiển thị sau khi được kiểm duyệt."
+              : "Hệ thống đang quét độ an toàn của hình ảnh."}
+          </div>
         </div>
       </div>
     );

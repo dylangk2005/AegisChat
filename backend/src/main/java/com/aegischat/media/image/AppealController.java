@@ -3,6 +3,7 @@ package com.aegischat.media.image;
 import com.aegischat.admin.ModerationTicketRepository;
 import com.aegischat.common.document.ChatMessageDocument;
 import com.aegischat.common.entity.ModerationTicketEntity;
+import com.aegischat.common.enums.MessageType;
 import com.aegischat.common.enums.TicketStatus;
 import com.aegischat.common.enums.TicketType;
 import com.aegischat.common.exception.ApiException;
@@ -22,8 +23,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * REST Controller cho phép thành viên phòng chat gửi khiếu nại nhận diện nhầm ({@code FALSE_POSITIVE_APPEAL})
- * hoặc báo cáo nội dung vi phạm ({@code USER_REPORT}).
+ * REST Controller cho phép thành viên phòng chat gửi khiếu nại nhận diện nhầm hoặc báo cáo nội dung vi phạm.
  */
 @RequiredArgsConstructor
 @RestController
@@ -53,6 +53,14 @@ public class AppealController {
                 .orElseThrow(() -> new ApiException(ErrorCode.ROOM_MESSAGE_NOT_FOUND));
         UUID roomId = UUID.fromString(doc.getRoomId());
         roomService.assertRoomMember(roomId, claims.userId());
+
+        if (req.ticketType() != TicketType.FALSE_POSITIVE_APPEAL
+                && req.ticketType() != TicketType.FALSE_NEGATIVE_REPORT) {
+            throw new ApiException(ErrorCode.REQ_VALIDATION_FAILED, "Chỉ được gửi khiếu nại hoặc báo cáo từ người dùng.");
+        }
+        if (doc.getMessageType() != MessageType.IMAGE && doc.getMessageType() != MessageType.VIDEO) {
+            throw new ApiException(ErrorCode.REQ_VALIDATION_FAILED, "Chỉ có thể khiếu nại hoặc báo cáo ảnh và video.");
+        }
 
         // [Bước 2] Chống spam tạo trùng nhiều phiếu cùng loại cho 1 tin nhắn
         if (ticketRepository.findByMongoMessageIdAndTicketType(msgId, req.ticketType()).isPresent()) {
